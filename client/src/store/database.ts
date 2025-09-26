@@ -85,8 +85,3 @@ export const useDatabaseStore = create<DatabaseState>((set, get) => ({
   }
 }));
 
-// Auto-refresh stats every 30 seconds
-setInterval(() => {
-  const { refreshStats } = useDatabaseStore.getState();
-  refreshStats();
-}, 30000);

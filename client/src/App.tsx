@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useAuthStore } from "@/store/auth";
 import { EncryptionService } from "@/lib/encryption";
+import { useDatabaseRefresh } from "@/hooks/use-database-refresh";
 
 // Pages
 import LoginPage from "@/pages/login";
@@ -176,6 +177,9 @@ function Router() {
 
 function App() {
   const [encryptionInitialized, setEncryptionInitialized] = useState(false);
+
+  // Configurar auto-refresh das estatísticas do banco de dados
+  useDatabaseRefresh(30000, true);
 
   useEffect(() => {
     // Initialize encryption service

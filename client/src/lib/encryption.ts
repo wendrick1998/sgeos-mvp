@@ -193,7 +193,7 @@ export class EncryptionService {
     }
   }
 
-  private async handleInactivityTimeout(): void {
+  private async handleInactivityTimeout(): Promise<void> {
     console.warn('⚠️ Inatividade detectada - limpando chave de criptografia por segurança');
     
     // Clear encryption key for security
