@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/form';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
+import { useEncryptionGuard } from '@/hooks/use-encryption-guard';
 
 // CPF validation function
 function validateCPF(cpf: string): boolean {
@@ -99,6 +100,7 @@ export default function CustomersPage() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [showAddModal, setShowAddModal] = useState(false);
   const encryption = EncryptionService.getInstance();
+  const { executeWithEncryption, EncryptionGuardModal } = useEncryptionGuard();
   
   const form = useForm<CustomerFormValues>({
     resolver: zodResolver(customerFormSchema),
@@ -117,7 +119,7 @@ export default function CustomersPage() {
     loadCustomers();
   }, [searchQuery, statusFilter]);
 
-  const loadCustomers = async () => {
+  const loadCustomersWithDecryption = async () => {
     setLoading(true);
     try {
       let query = db.customers.toCollection().and(customer => !customer.deleted);
@@ -133,7 +135,18 @@ export default function CustomersPage() {
       
       // Decrypt sensitive data and apply search filter
       const decryptedCustomers = results
-        .map(customer => encryption.decryptSensitiveData(customer))
+        .map(customer => {
+          if (encryption.isKeyInitialized()) {
+            return encryption.decryptSensitiveData(customer);
+          } else {
+            // Show encrypted data without decryption
+            return {
+              ...customer,
+              cpf: '***.***.***-**',
+              phone: '(**) *****-****'
+            };
+          }
+        })
         .filter(customer => {
           if (!searchQuery) return true;
           
@@ -141,8 +154,9 @@ export default function CustomersPage() {
           return (
             customer.name.toLowerCase().includes(query) ||
             customer.email?.toLowerCase().includes(query) ||
-            customer.cpf.includes(searchQuery.replace(/\D/g, '')) ||
-            customer.phone.includes(searchQuery.replace(/\D/g, ''))
+            (encryption.isKeyInitialized() && 
+             (customer.cpf.includes(searchQuery.replace(/\D/g, '')) ||
+              customer.phone.includes(searchQuery.replace(/\D/g, ''))))
           );
         })
         .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -150,8 +164,41 @@ export default function CustomersPage() {
       setCustomers(decryptedCustomers);
     } catch (error) {
       console.error('Failed to load customers:', error);
+      // If encryption fails, show basic data without sensitive information
+      try {
+        let query = db.customers.toCollection().and(customer => !customer.deleted);
+        if (statusFilter === 'blocked') {
+          query = query.and(customer => customer.isBlocked);
+        } else if (statusFilter === 'active') {
+          query = query.and(customer => !customer.isBlocked);
+        }
+        const results = await query.toArray();
+        const safeCustomers = results.map(customer => ({
+          ...customer,
+          cpf: '***.***.***-**',
+          phone: '(**) *****-****'
+        }));
+        setCustomers(safeCustomers);
+      } catch (fallbackError) {
+        console.error('Failed to load customers even without decryption:', fallbackError);
+        setCustomers([]);
+      }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadCustomers = () => {
+    if (encryption.isKeyInitialized()) {
+      loadCustomersWithDecryption();
+    } else {
+      executeWithEncryption(
+        () => loadCustomersWithDecryption(),
+        {
+          title: 'Visualização de Dados Protegidos',
+          description: 'Para visualizar CPF e telefones dos clientes, digite seu PIN para continuar'
+        }
+      );
     }
   };
 
@@ -210,7 +257,7 @@ export default function CustomersPage() {
     return value;
   };
   
-  const onSubmit = async (values: CustomerFormValues) => {
+  const createCustomerWithEncryption = async (values: CustomerFormValues) => {
     try {
       const clientId = uuidv4();
       const opId = uuidv4();
@@ -221,7 +268,7 @@ export default function CustomersPage() {
       const cleanCpf = values.cpf.replace(/\D/g, '');
       const cleanPhone = values.phone.replace(/\D/g, '');
       
-      // Encrypt sensitive data
+      // Encrypt sensitive data - this will throw if key is not initialized
       const encryptedData = encryption.encryptSensitiveData({
         cpf: cleanCpf,
         phone: cleanPhone,
@@ -277,6 +324,16 @@ export default function CustomersPage() {
         variant: 'destructive',
       });
     }
+  };
+
+  const onSubmit = async (values: CustomerFormValues) => {
+    executeWithEncryption(
+      () => createCustomerWithEncryption(values),
+      {
+        title: 'Criptografia Necessária',
+        description: 'Para proteger os dados do cliente (CPF e telefone), digite seu PIN para continuar'
+      }
+    );
   };
 
   return (
@@ -553,6 +610,9 @@ export default function CustomersPage() {
             </Form>
           </DialogContent>
         </Dialog>
+
+        {/* Encryption Guard Modal */}
+        <EncryptionGuardModal />
       </div>
     </Layout>
   );

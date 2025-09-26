@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { db, User, createAuditLog } from './database';
+import { EncryptionService } from './encryption';
 
 export interface LoginAttempt {
   email: string;
@@ -55,6 +56,10 @@ export class AuthService {
       this.clearLoginAttempts(email);
       this.currentUser = user;
 
+      // Initialize encryption key with PIN
+      const encryption = EncryptionService.getInstance();
+      await encryption.initializeKey(pin);
+
       // Update last login
       await db.users.update(user.localId!, { lastLogin: Date.now() });
 
@@ -86,6 +91,10 @@ export class AuthService {
         'logout'
       );
     }
+
+    // Clear encryption key on logout for security
+    const encryption = EncryptionService.getInstance();
+    encryption.clearKey();
 
     this.currentUser = null;
     localStorage.removeItem('sgeos_session');

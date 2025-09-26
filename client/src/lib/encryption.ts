@@ -27,13 +27,21 @@ export class EncryptionService {
     });
   }
 
+  clearKey(): void {
+    this.key = null;
+  }
+
+  isKeyInitialized(): boolean {
+    return this.key !== null;
+  }
+
   encrypt(text: string): string {
     if (!this.key) {
       throw new Error('Encryption key not initialized');
     }
 
     const encrypted = CryptoJS.AES.encrypt(text, this.key, {
-      mode: CryptoJS.mode.GCM,
+      mode: CryptoJS.mode.CBC,
       padding: CryptoJS.pad.Pkcs7
     });
 
@@ -47,7 +55,7 @@ export class EncryptionService {
 
     try {
       const decrypted = CryptoJS.AES.decrypt(encryptedText, this.key, {
-        mode: CryptoJS.mode.GCM,
+        mode: CryptoJS.mode.CBC,
         padding: CryptoJS.pad.Pkcs7
       });
 
@@ -63,6 +71,10 @@ export class EncryptionService {
     email?: string;
     [key: string]: any;
   }): any {
+    if (!this.key) {
+      throw new Error('Encryption key not initialized. Please login first.');
+    }
+
     const result = { ...data };
 
     if (result.cpf) {
@@ -81,6 +93,10 @@ export class EncryptionService {
     email?: string;
     [key: string]: any;
   }): any {
+    if (!this.key) {
+      throw new Error('Encryption key not initialized. Please login first.');
+    }
+
     const result = { ...data };
 
     try {
@@ -113,7 +129,7 @@ export class EncryptionService {
     );
 
     const encrypted = CryptoJS.AES.encrypt(compressed, key, {
-      mode: CryptoJS.mode.GCM,
+      mode: CryptoJS.mode.CBC,
       padding: CryptoJS.pad.Pkcs7
     });
 
@@ -136,7 +152,7 @@ export class EncryptionService {
       });
 
       const decrypted = CryptoJS.AES.decrypt(backup.data, key, {
-        mode: CryptoJS.mode.GCM,
+        mode: CryptoJS.mode.CBC,
         padding: CryptoJS.pad.Pkcs7
       });
 

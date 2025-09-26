@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
+import { NewLoanModal } from '@/components/loans/new-loan-modal';
 import { db, Loan, Device, Customer } from '@/lib/database';
 import { EncryptionService } from '@/lib/encryption';
 import { useAuthStore } from '@/store/auth';
@@ -25,6 +26,7 @@ export default function LoansPage() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('active');
+  const [newLoanModalOpen, setNewLoanModalOpen] = useState(false);
   const encryption = EncryptionService.getInstance();
 
   useEffect(() => {
@@ -139,7 +141,10 @@ export default function LoansPage() {
                 <CheckCircle className="w-4 h-4 mr-2" />
                 Devolver Dispositivo
               </Button>
-              <Button data-testid="button-new-loan">
+              <Button 
+                data-testid="button-new-loan"
+                onClick={() => setNewLoanModalOpen(true)}
+              >
                 <Plus className="w-4 h-4 mr-2" />
                 Novo Empréstimo
               </Button>
@@ -257,6 +262,13 @@ export default function LoansPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Modal de Novo Empréstimo */}
+      <NewLoanModal
+        open={newLoanModalOpen}
+        onOpenChange={setNewLoanModalOpen}
+        onLoanCreated={loadLoans}
+      />
     </Layout>
   );
 }
