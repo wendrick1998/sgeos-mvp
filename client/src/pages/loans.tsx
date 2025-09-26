@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { NewLoanModal } from '@/components/loans/new-loan-modal';
+import { ReturnLoanModal } from '@/components/loans/return-loan-modal';
 import { db, Loan, Device, Customer } from '@/lib/database';
 import { EncryptionService } from '@/lib/encryption';
 import { useAuthStore } from '@/store/auth';
@@ -27,11 +28,23 @@ export default function LoansPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('active');
   const [newLoanModalOpen, setNewLoanModalOpen] = useState(false);
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
+  const [selectedLoanId, setSelectedLoanId] = useState<number | undefined>();
   const encryption = EncryptionService.getInstance();
 
   useEffect(() => {
     loadLoans();
   }, [searchQuery, statusFilter]);
+
+  const handleReturnLoan = (loanId: number) => {
+    setSelectedLoanId(loanId);
+    setReturnModalOpen(true);
+  };
+
+  const handleLoanReturned = () => {
+    // Refresh the loans list
+    loadLoans();
+  };
 
   const loadLoans = async () => {
     setLoading(true);
@@ -148,7 +161,11 @@ export default function LoansPage() {
           
           {canWrite && (
             <div className="flex space-x-2">
-              <Button variant="outline" data-testid="button-return-device">
+              <Button 
+                variant="outline" 
+                onClick={() => setReturnModalOpen(true)}
+                data-testid="button-return-device"
+              >
                 <CheckCircle className="w-4 h-4 mr-2" />
                 Devolver Dispositivo
               </Button>
@@ -257,7 +274,13 @@ export default function LoansPage() {
                       <div className="flex items-center space-x-3">
                         {statusInfo.badge}
                         {canWrite && loan.status === 'active' && (
-                          <Button variant="outline" size="sm">
+                          <Button 
+                            variant="outline" 
+                            size="sm"
+                            onClick={() => handleReturnLoan(loan.localId!)}
+                            data-testid={`button-return-loan-${loan.localId}`}
+                          >
+                            <CheckCircle className="w-4 h-4 mr-1" />
                             Devolver
                           </Button>
                         )}
@@ -279,6 +302,14 @@ export default function LoansPage() {
         open={newLoanModalOpen}
         onOpenChange={setNewLoanModalOpen}
         onLoanCreated={loadLoans}
+      />
+      
+      {/* Modal de Devolução */}
+      <ReturnLoanModal
+        open={returnModalOpen}
+        onOpenChange={setReturnModalOpen}
+        onLoanReturned={handleLoanReturned}
+        preselectedLoanId={selectedLoanId}
       />
     </Layout>
   );

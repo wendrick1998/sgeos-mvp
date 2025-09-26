@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Smartphone } from 'lucide-react';
+import { Smartphone, CheckCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
+import { ReturnLoanModal } from '@/components/loans/return-loan-modal';
 import { db, Loan, Device, Customer } from '@/lib/database';
 import { EncryptionService } from '@/lib/encryption';
+import { useAuthStore } from '@/store/auth';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
@@ -19,6 +21,9 @@ export function ActiveLoansList() {
   const [loans, setLoans] = useState<LoanWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'today' | 'all'>('today');
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
+  const [selectedLoanId, setSelectedLoanId] = useState<number | undefined>();
+  const { hasPermission } = useAuthStore();
   const encryption = EncryptionService.getInstance();
 
   useEffect(() => {
@@ -111,6 +116,18 @@ export function ActiveLoansList() {
     return `Emprestado há ${days} dias`;
   };
 
+  const handleReturnLoan = (loanId: number) => {
+    setSelectedLoanId(loanId);
+    setReturnModalOpen(true);
+  };
+
+  const handleLoanReturned = () => {
+    // Refresh the loans list
+    loadActiveLoans();
+  };
+
+  const canWrite = hasPermission('loans.write');
+
   return (
     <Card className="lg:col-span-2">
       <CardHeader>
@@ -171,13 +188,26 @@ export function ActiveLoansList() {
                         </p>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <Badge variant={status.variant}>
-                        {status.label}
-                      </Badge>
-                      <p className="text-sm text-muted-foreground mt-1">
-                        {getDaysLoaned(loan.loanDate)}
-                      </p>
+                    <div className="flex items-center space-x-3">
+                      <div className="text-right">
+                        <Badge variant={status.variant}>
+                          {status.label}
+                        </Badge>
+                        <p className="text-sm text-muted-foreground mt-1">
+                          {getDaysLoaned(loan.loanDate)}
+                        </p>
+                      </div>
+                      {canWrite && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleReturnLoan(loan.localId!)}
+                          data-testid={`button-return-loan-${loan.localId}`}
+                        >
+                          <CheckCircle className="w-4 h-4 mr-1" />
+                          Devolver
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -192,6 +222,14 @@ export function ActiveLoansList() {
           </Button>
         </div>
       </CardContent>
+      
+      {/* Return Loan Modal */}
+      <ReturnLoanModal
+        open={returnModalOpen}
+        onOpenChange={setReturnModalOpen}
+        onLoanReturned={handleLoanReturned}
+        preselectedLoanId={selectedLoanId}
+      />
     </Card>
   );
 }
