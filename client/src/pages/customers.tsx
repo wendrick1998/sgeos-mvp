@@ -7,17 +7,105 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
-import { db, Customer } from '@/lib/database';
+import { db, Customer, createAuditLog } from '@/lib/database';
 import { EncryptionService } from '@/lib/encryption';
 import { useAuthStore } from '@/store/auth';
+import { v4 as uuidv4 } from 'uuid';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
+import * as z from 'zod';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Form,
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form';
+import { Textarea } from '@/components/ui/textarea';
+import { useToast } from '@/hooks/use-toast';
+
+// CPF validation function
+function validateCPF(cpf: string): boolean {
+  cpf = cpf.replace(/\D/g, '');
+  
+  if (cpf.length !== 11 || /^(\d)\1{10}$/.test(cpf)) {
+    return false;
+  }
+  
+  let sum = 0;
+  let remainder;
+  
+  for (let i = 1; i <= 9; i++) {
+    sum += parseInt(cpf.substring(i - 1, i)) * (11 - i);
+  }
+  
+  remainder = (sum * 10) % 11;
+  if ((remainder === 10) || (remainder === 11)) remainder = 0;
+  if (remainder !== parseInt(cpf.substring(9, 10))) return false;
+  
+  sum = 0;
+  for (let i = 1; i <= 10; i++) {
+    sum += parseInt(cpf.substring(i - 1, i)) * (12 - i);
+  }
+  
+  remainder = (sum * 10) % 11;
+  if ((remainder === 10) || (remainder === 11)) remainder = 0;
+  if (remainder !== parseInt(cpf.substring(10, 11))) return false;
+  
+  return true;
+}
+
+// Form schema for new customer
+const customerFormSchema = z.object({
+  name: z.string().min(1, 'Nome é obrigatório'),
+  email: z.string().email('Email inválido'),
+  phone: z.string()
+    .min(10, 'Telefone deve ter pelo menos 10 dígitos')
+    .regex(/^\d+$/, 'Telefone deve conter apenas números'),
+  cpf: z.string()
+    .min(11, 'CPF deve ter 11 dígitos')
+    .max(14, 'CPF inválido')
+    .refine((cpf) => validateCPF(cpf), {
+      message: 'CPF inválido',
+    }),
+  address: z.string().optional(),
+  birthDate: z.string().optional(),
+  notes: z.string().optional(),
+});
+
+type CustomerFormValues = z.infer<typeof customerFormSchema>;
 
 export default function CustomersPage() {
-  const { hasPermission } = useAuthStore();
+  const { hasPermission, user } = useAuthStore();
+  const { toast } = useToast();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [showAddModal, setShowAddModal] = useState(false);
   const encryption = EncryptionService.getInstance();
+  
+  const form = useForm<CustomerFormValues>({
+    resolver: zodResolver(customerFormSchema),
+    defaultValues: {
+      name: '',
+      email: '',
+      phone: '',
+      cpf: '',
+      address: '',
+      birthDate: '',
+      notes: '',
+    },
+  });
 
   useEffect(() => {
     loadCustomers();
@@ -88,6 +176,102 @@ export default function CustomersPage() {
   };
 
   const canWrite = hasPermission('customers.write');
+  
+  const formatCPFInput = (value: string) => {
+    const cleaned = value.replace(/\D/g, '');
+    if (cleaned.length <= 11) {
+      return cleaned.replace(/(\d{3})(\d{3})?(\d{3})?(\d{2})?/, (_, p1, p2, p3, p4) => {
+        let result = p1;
+        if (p2) result += '.' + p2;
+        if (p3) result += '.' + p3;
+        if (p4) result += '-' + p4;
+        return result;
+      });
+    }
+    return value;
+  };
+  
+  const formatPhoneInput = (value: string) => {
+    const cleaned = value.replace(/\D/g, '');
+    if (cleaned.length <= 11) {
+      return cleaned.replace(/(\d{2})(\d{5})?(\d{4})?/, (_, p1, p2, p3) => {
+        let result = '(' + p1;
+        if (p2) result += ') ' + p2;
+        if (p3) result += '-' + p3;
+        return result;
+      });
+    }
+    return value;
+  };
+  
+  const onSubmit = async (values: CustomerFormValues) => {
+    try {
+      const clientId = uuidv4();
+      const opId = uuidv4();
+      const now = Date.now();
+      const userId = user?.email || 'system';
+      
+      // Clean CPF and phone numbers
+      const cleanCpf = values.cpf.replace(/\D/g, '');
+      const cleanPhone = values.phone.replace(/\D/g, '');
+      
+      // Encrypt sensitive data
+      const encryptedData = encryption.encryptSensitiveData({
+        cpf: cleanCpf,
+        phone: cleanPhone,
+      });
+      
+      const newCustomer: Customer = {
+        clientId,
+        opId,
+        updatedAt: now,
+        updatedBy: userId,
+        dirty: true,
+        deleted: false,
+        name: values.name,
+        cpf: encryptedData.cpf,
+        email: values.email,
+        phone: encryptedData.phone,
+        address: values.address,
+        loanLimit: 3, // Default value
+        creditScore: 700, // Default value
+        notes: values.notes,
+        isBlocked: false,
+      };
+      
+      // Save to database
+      const localId = await db.customers.add(newCustomer);
+      
+      // Create audit log
+      await createAuditLog(
+        userId,
+        'customer',
+        localId,
+        'create',
+        null,
+        { ...newCustomer, cpf: '***', phone: '***' } // Hide sensitive data in logs
+      );
+      
+      // Reload customers
+      await loadCustomers();
+      
+      // Reset form and close modal
+      form.reset();
+      setShowAddModal(false);
+      
+      toast({
+        title: 'Cliente criado',
+        description: `${values.name} foi adicionado com sucesso.`,
+      });
+    } catch (error: any) {
+      console.error('Failed to create customer:', error);
+      toast({
+        title: 'Erro ao criar cliente',
+        description: error.message || 'Ocorreu um erro ao criar o cliente.',
+        variant: 'destructive',
+      });
+    }
+  };
 
   return (
     <Layout>
@@ -102,7 +286,10 @@ export default function CustomersPage() {
           </div>
           
           {canWrite && (
-            <Button data-testid="button-add-customer">
+            <Button 
+              data-testid="button-add-customer"
+              onClick={() => setShowAddModal(true)}
+            >
               <Plus className="w-4 h-4 mr-2" />
               Novo Cliente
             </Button>
@@ -174,6 +361,192 @@ export default function CustomersPage() {
             )}
           </CardContent>
         </Card>
+        
+        {/* Add Customer Modal */}
+        <Dialog open={showAddModal} onOpenChange={setShowAddModal}>
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Novo Cliente</DialogTitle>
+              <DialogDescription>
+                Adicione um novo cliente ao sistema
+              </DialogDescription>
+            </DialogHeader>
+            
+            <Form {...form}>
+              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+                <FormField
+                  control={form.control}
+                  name="name"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Nome Completo *</FormLabel>
+                      <FormControl>
+                        <Input 
+                          {...field} 
+                          placeholder="Digite o nome completo"
+                          data-testid="input-customer-name"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                
+                <FormField
+                  control={form.control}
+                  name="email"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Email *</FormLabel>
+                      <FormControl>
+                        <Input 
+                          {...field} 
+                          type="email"
+                          placeholder="email@exemplo.com"
+                          data-testid="input-customer-email"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                
+                <div className="grid grid-cols-2 gap-4">
+                  <FormField
+                    control={form.control}
+                    name="cpf"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>CPF *</FormLabel>
+                        <FormControl>
+                          <Input 
+                            {...field} 
+                            placeholder="000.000.000-00"
+                            maxLength={14}
+                            value={formatCPFInput(field.value)}
+                            onChange={(e) => {
+                              const formatted = formatCPFInput(e.target.value);
+                              field.onChange(formatted);
+                            }}
+                            data-testid="input-customer-cpf"
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          Será criptografado para proteção
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  
+                  <FormField
+                    control={form.control}
+                    name="phone"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Telefone *</FormLabel>
+                        <FormControl>
+                          <Input 
+                            {...field} 
+                            placeholder="(00) 00000-0000"
+                            maxLength={15}
+                            value={formatPhoneInput(field.value)}
+                            onChange={(e) => {
+                              const formatted = formatPhoneInput(e.target.value);
+                              field.onChange(formatted);
+                            }}
+                            data-testid="input-customer-phone"
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          Será criptografado para proteção
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+                
+                <FormField
+                  control={form.control}
+                  name="birthDate"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Data de Nascimento</FormLabel>
+                      <FormControl>
+                        <Input 
+                          {...field} 
+                          type="date"
+                          data-testid="input-customer-birthdate"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                
+                <FormField
+                  control={form.control}
+                  name="address"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Endereço</FormLabel>
+                      <FormControl>
+                        <Textarea 
+                          {...field} 
+                          placeholder="Endereço completo (opcional)"
+                          rows={3}
+                          data-testid="textarea-customer-address"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                
+                <FormField
+                  control={form.control}
+                  name="notes"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Observações</FormLabel>
+                      <FormControl>
+                        <Textarea 
+                          {...field} 
+                          placeholder="Observações adicionais..."
+                          rows={3}
+                          data-testid="textarea-customer-notes"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                
+                <div className="flex justify-end space-x-2">
+                  <Button 
+                    type="button" 
+                    variant="outline"
+                    onClick={() => {
+                      form.reset();
+                      setShowAddModal(false);
+                    }}
+                    data-testid="button-cancel-customer"
+                  >
+                    Cancelar
+                  </Button>
+                  <Button 
+                    type="submit"
+                    data-testid="button-save-customer"
+                    disabled={form.formState.isSubmitting}
+                  >
+                    {form.formState.isSubmitting ? 'Salvando...' : 'Salvar'}
+                  </Button>
+                </div>
+              </form>
+            </Form>
+          </DialogContent>
+        </Dialog>
       </div>
     </Layout>
   );

@@ -8,16 +8,77 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { QRScannerModal } from '@/components/devices/qr-scanner-modal';
-import { db, Device } from '@/lib/database';
+import { db, Device, createAuditLog } from '@/lib/database';
 import { useAuthStore } from '@/store/auth';
+import { v4 as uuidv4 } from 'uuid';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
+import * as z from 'zod';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Form,
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form';
+import { Textarea } from '@/components/ui/textarea';
+import { useToast } from '@/hooks/use-toast';
+
+// Form schema for new device
+const deviceFormSchema = z.object({
+  brand: z.string().min(1, 'Marca é obrigatória'),
+  model: z.string().min(1, 'Modelo é obrigatório'),
+  imei: z.string()
+    .min(15, 'IMEI deve ter 15 dígitos')
+    .max(15, 'IMEI deve ter 15 dígitos')
+    .regex(/^\d+$/, 'IMEI deve conter apenas números'),
+  serialNumber: z.string().optional(),
+  status: z.enum(['available', 'maintenance', 'sold', 'lost']),
+  color: z.string().optional(),
+  storage: z.string().optional(),
+  condition: z.enum(['new', 'excellent', 'good', 'fair', 'poor']),
+  purchaseDate: z.string().optional(),
+  purchasePrice: z.string().optional(),
+  notes: z.string().optional(),
+});
+
+type DeviceFormValues = z.infer<typeof deviceFormSchema>;
 
 export default function DevicesPage() {
-  const { hasPermission } = useAuthStore();
+  const { hasPermission, user } = useAuthStore();
+  const { toast } = useToast();
   const [devices, setDevices] = useState<Device[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [showQRScanner, setShowQRScanner] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(false);
+  
+  const form = useForm<DeviceFormValues>({
+    resolver: zodResolver(deviceFormSchema),
+    defaultValues: {
+      brand: '',
+      model: '',
+      imei: '',
+      serialNumber: '',
+      status: 'available',
+      color: '',
+      storage: '',
+      condition: 'good',
+      purchaseDate: '',
+      purchasePrice: '',
+      notes: '',
+    },
+  });
 
   useEffect(() => {
     loadDevices();
@@ -75,6 +136,71 @@ export default function DevicesPage() {
   };
 
   const canWrite = hasPermission('devices.write');
+  
+  const onSubmit = async (values: DeviceFormValues) => {
+    try {
+      const clientId = uuidv4();
+      const opId = uuidv4();
+      const now = Date.now();
+      const userId = user?.email || 'system';
+      
+      // Extract last 4 digits of IMEI for suffix
+      const imeiSuffix = values.imei.slice(-4);
+      
+      const newDevice: Device = {
+        clientId,
+        opId,
+        updatedAt: now,
+        updatedBy: userId,
+        dirty: true,
+        deleted: false,
+        imei: values.imei,
+        imeiSuffix,
+        brand: values.brand,
+        model: values.model,
+        color: values.color || '',
+        storage: values.storage || '',
+        condition: values.condition,
+        status: values.status,
+        batteryHealth: 100, // Default value
+        notes: values.notes,
+        purchaseDate: values.purchaseDate,
+        purchasePrice: values.purchasePrice ? parseFloat(values.purchasePrice) : undefined,
+      };
+      
+      // Save to database
+      const localId = await db.devices.add(newDevice);
+      
+      // Create audit log
+      await createAuditLog(
+        userId,
+        'device',
+        localId,
+        'create',
+        null,
+        newDevice
+      );
+      
+      // Reload devices
+      await loadDevices();
+      
+      // Reset form and close modal
+      form.reset();
+      setShowAddModal(false);
+      
+      toast({
+        title: 'Dispositivo criado',
+        description: `${values.brand} ${values.model} foi adicionado com sucesso.`,
+      });
+    } catch (error: any) {
+      console.error('Failed to create device:', error);
+      toast({
+        title: 'Erro ao criar dispositivo',
+        description: error.message || 'Ocorreu um erro ao criar o dispositivo.',
+        variant: 'destructive',
+      });
+    }
+  };
 
   return (
     <Layout>
@@ -94,7 +220,10 @@ export default function DevicesPage() {
                 <Upload className="w-4 h-4 mr-2" />
                 Importar CSV
               </Button>
-              <Button data-testid="button-add-device">
+              <Button 
+                data-testid="button-add-device"
+                onClick={() => setShowAddModal(true)}
+              >
                 <Plus className="w-4 h-4 mr-2" />
                 Novo Dispositivo
               </Button>
@@ -218,6 +347,275 @@ export default function DevicesPage() {
           onOpenChange={setShowQRScanner}
           onScan={handleQRScan}
         />
+        
+        {/* Add Device Modal */}
+        <Dialog open={showAddModal} onOpenChange={setShowAddModal}>
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Novo Dispositivo</DialogTitle>
+              <DialogDescription>
+                Adicione um novo dispositivo ao estoque
+              </DialogDescription>
+            </DialogHeader>
+            
+            <Form {...form}>
+              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+                <div className="grid grid-cols-2 gap-4">
+                  <FormField
+                    control={form.control}
+                    name="brand"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Marca *</FormLabel>
+                        <FormControl>
+                          <Input 
+                            {...field} 
+                            placeholder="Ex: Samsung"
+                            data-testid="input-device-brand"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  
+                  <FormField
+                    control={form.control}
+                    name="model"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Modelo *</FormLabel>
+                        <FormControl>
+                          <Input 
+                            {...field} 
+                            placeholder="Ex: Galaxy S21"
+                            data-testid="input-device-model"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+                
+                <FormField
+                  control={form.control}
+                  name="imei"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>IMEI *</FormLabel>
+                      <FormControl>
+                        <Input 
+                          {...field} 
+                          placeholder="Digite os 15 dígitos do IMEI"
+                          maxLength={15}
+                          data-testid="input-device-imei"
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        IMEI deve conter exatamente 15 dígitos
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                
+                <FormField
+                  control={form.control}
+                  name="serialNumber"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Número de Série</FormLabel>
+                      <FormControl>
+                        <Input 
+                          {...field} 
+                          placeholder="Opcional"
+                          data-testid="input-device-serial"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                
+                <div className="grid grid-cols-2 gap-4">
+                  <FormField
+                    control={form.control}
+                    name="status"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Status *</FormLabel>
+                        <Select 
+                          onValueChange={field.onChange} 
+                          defaultValue={field.value}
+                        >
+                          <FormControl>
+                            <SelectTrigger data-testid="select-device-status">
+                              <SelectValue placeholder="Selecione o status" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="available">Disponível</SelectItem>
+                            <SelectItem value="maintenance">Manutenção</SelectItem>
+                            <SelectItem value="sold">Vendido</SelectItem>
+                            <SelectItem value="lost">Perdido</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  
+                  <FormField
+                    control={form.control}
+                    name="condition"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Condição *</FormLabel>
+                        <Select 
+                          onValueChange={field.onChange} 
+                          defaultValue={field.value}
+                        >
+                          <FormControl>
+                            <SelectTrigger data-testid="select-device-condition">
+                              <SelectValue placeholder="Selecione a condição" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="new">Novo</SelectItem>
+                            <SelectItem value="excellent">Excelente</SelectItem>
+                            <SelectItem value="good">Bom</SelectItem>
+                            <SelectItem value="fair">Regular</SelectItem>
+                            <SelectItem value="poor">Ruim</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+                
+                <div className="grid grid-cols-2 gap-4">
+                  <FormField
+                    control={form.control}
+                    name="color"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Cor</FormLabel>
+                        <FormControl>
+                          <Input 
+                            {...field} 
+                            placeholder="Ex: Preto"
+                            data-testid="input-device-color"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  
+                  <FormField
+                    control={form.control}
+                    name="storage"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Armazenamento</FormLabel>
+                        <FormControl>
+                          <Input 
+                            {...field} 
+                            placeholder="Ex: 128GB"
+                            data-testid="input-device-storage"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+                
+                <div className="grid grid-cols-2 gap-4">
+                  <FormField
+                    control={form.control}
+                    name="purchaseDate"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Data de Compra</FormLabel>
+                        <FormControl>
+                          <Input 
+                            {...field} 
+                            type="date"
+                            data-testid="input-device-purchase-date"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  
+                  <FormField
+                    control={form.control}
+                    name="purchasePrice"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Preço de Compra</FormLabel>
+                        <FormControl>
+                          <Input 
+                            {...field} 
+                            type="number"
+                            step="0.01"
+                            placeholder="0.00"
+                            data-testid="input-device-purchase-price"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+                
+                <FormField
+                  control={form.control}
+                  name="notes"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Observações</FormLabel>
+                      <FormControl>
+                        <Textarea 
+                          {...field} 
+                          placeholder="Observações adicionais..."
+                          rows={3}
+                          data-testid="textarea-device-notes"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                
+                <div className="flex justify-end space-x-2">
+                  <Button 
+                    type="button" 
+                    variant="outline"
+                    onClick={() => {
+                      form.reset();
+                      setShowAddModal(false);
+                    }}
+                    data-testid="button-cancel-device"
+                  >
+                    Cancelar
+                  </Button>
+                  <Button 
+                    type="submit"
+                    data-testid="button-save-device"
+                    disabled={form.formState.isSubmitting}
+                  >
+                    {form.formState.isSubmitting ? 'Salvando...' : 'Salvar'}
+                  </Button>
+                </div>
+              </form>
+            </Form>
+          </DialogContent>
+        </Dialog>
       </div>
     </Layout>
   );
