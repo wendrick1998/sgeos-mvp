@@ -69,7 +69,7 @@ export class EncryptionService {
       const sessionData = {
         derivedKey: CryptoJS.enc.Base64.stringify(this.key), // Derived key only
         salt: this.salt,
-        expires: Date.now() + (2 * 60 * 60 * 1000), // SECURITY: Reduced to 2 hours
+        expires: Date.now() + (8 * 60 * 60 * 1000), // 8 hours session duration as specified
         userId: currentUserId,
         timestamp: Date.now()
       };
