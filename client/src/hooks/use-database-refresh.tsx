@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useCallback } from 'react';
 import { useDatabaseStore } from '@/store/database';
 
 /**
@@ -7,7 +7,11 @@ import { useDatabaseStore } from '@/store/database';
  * @param enabled Se o auto-refresh está habilitado (padrão: true)
  */
 export function useDatabaseRefresh(interval: number = 30000, enabled: boolean = true) {
-  const { refreshStats } = useDatabaseStore();
+  // Usar getState() em vez de hook para evitar dependências problemáticas
+  const refreshStats = useCallback(() => {
+    const { refreshStats } = useDatabaseStore.getState();
+    refreshStats();
+  }, []);
 
   useEffect(() => {
     if (!enabled) return;

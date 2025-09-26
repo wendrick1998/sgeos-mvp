@@ -23,6 +23,9 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, user, checkAuth, isLoading } = useAuthStore();
   const [initializing, setInitializing] = useState(true);
 
+  // Configurar auto-refresh das estatísticas quando usuário está autenticado
+  useDatabaseRefresh(30000, isAuthenticated);
+
   useEffect(() => {
     const initializeAuth = async () => {
       try {
@@ -178,8 +181,6 @@ function Router() {
 function App() {
   const [encryptionInitialized, setEncryptionInitialized] = useState(false);
 
-  // Configurar auto-refresh das estatísticas do banco de dados
-  useDatabaseRefresh(30000, true);
 
   useEffect(() => {
     // Initialize encryption service
