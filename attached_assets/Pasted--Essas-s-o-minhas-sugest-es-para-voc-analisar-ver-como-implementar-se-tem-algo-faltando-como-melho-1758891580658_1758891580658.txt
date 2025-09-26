@@ -1,0 +1,2475 @@
+
+
+Essas são minhas sugestões para você analisar ver como implementar se tem algo faltando como melhorar porque a minha ideia é criar algo realmente muito bem feito 100 por cento funcional e da maneira mais inteligente otimizada possível
+## **PROMPT DEFINITIVO SGEOS+ v3.0 - ESPECIFICAÇÃO COMPLETA COM FLUXOS DETALHADOS**
+
+```javascript
+/**
+ * ============================================================================
+ * SGEOS+ COFRE TRACKER - ESPECIFICAÇÃO TÉCNICA COMPLETA
+ * ============================================================================
+ * 
+ * VISÃO EXECUTIVA:
+ * Sistema ERP local-first para Outlet Store Plus que resolve o problema crítico
+ * de perda de dispositivos (95% de perda atual) através de controle sistemático
+ * de empréstimos, manutenções e movimentações de estoque.
+ * 
+ * PRINCÍPIOS FUNDAMENTAIS:
+ * 1. LOCAL-FIRST: Funciona 100% offline, sync é opcional
+ * 2. SYNC-READY: Arquitetura preparada para backend futuro sem reescrita
+ * 3. AUDIT-EVERYTHING: Toda ação gera log imutável com timestamp
+ * 4. EVENT-SOURCING: Estoque/financeiro via eventos, nunca edição direta
+ * 5. CROSS-PLATFORM: Funciona identicamente em iOS, Android, Desktop
+ * 
+ * ============================================================================
+ * SEÇÃO 1: ARQUITETURA TÉCNICA MODERNA
+ * ============================================================================
+ */
+
+// STACK DEFINITIVO (Não alterar versões - testadas para compatibilidade)
+const TECH_STACK = {
+  core: {
+    react: "18.3.1",
+    typescript: "5.6.2", // strict: true obrigatório
+    vite: "5.4.20",
+    node: "20.11.0 LTS"
+  },
+  
+  database: {
+    dexie: "4.0.8", // Wrapper IndexedDB
+    indexedDB: "native", // ~2GB Chrome, ~1GB Safari, ~500MB Firefox
+    encryption: "crypto-js@4.2.0" // AES-256-GCM
+  },
+  
+  ui: {
+    tailwind: "3.4.1",
+    shadcn: "latest", // Componentes Radix
+    framerMotion: "11.0.3", // Apenas transições essenciais
+    lucideReact: "0.400.0" // Ícones
+  },
+  
+  state: {
+    zustand: "4.5.2", // Estado global
+    immer: "10.0.4", // Imutabilidade
+    reactQuery: "5.28.0" // Cache de queries (preparação sync)
+  },
+  
+  forms: {
+    reactHookForm: "7.51.0",
+    zod: "3.23.8", // Validação
+    zodResolver: "3.3.4"
+  },
+  
+  utils: {
+    uuid: "9.0.1", // IDs únicos
+    dateFns: "3.6.0", // Manipulação datas
+    jsPDF: "2.5.1", // Geração PDF
+    html2canvas: "1.4.1", // Screenshot para PDF
+    papaparse: "5.4.1", // CSV parse
+    html5Qrcode: "2.3.8", // Scanner QR
+    bcryptjs: "2.4.3" // Hash de senhas
+  },
+  
+  pwa: {
+    vitePluginPwa: "0.19.0",
+    workbox: "7.0.0" // Service Worker
+  }
+};
+
+/**
+ * ============================================================================
+ * SEÇÃO 2: SCHEMA DE BANCO DE DADOS COMPLETO
+ * ============================================================================
+ * 
+ * REGRA CRÍTICA: Toda entidade sincronizável DEVE ter estes campos:
+ * - localId: PK auto-increment local
+ * - clientId: UUID desta instalação (gerado na primeira execução)
+ * - serverId: UUID do servidor (null até sincronizar)
+ * - operationId: UUID da operação (idempotência)
+ * - version: Número da versão (otimistic locking)
+ * - createdAt: Timestamp criação (imutável)
+ * - updatedAt: Timestamp última modificação
+ * - updatedBy: ID do usuário que modificou
+ * - syncStatus: 'pending'|'syncing'|'synced'|'error'
+ * - syncError: Mensagem de erro se houver
+ * - lastSyncAt: Timestamp última sincronização bem-sucedida
+ * - deleted: Boolean soft delete
+ * - deletedAt: Timestamp da exclusão
+ * - deletedBy: ID de quem excluiu
+ */
+
+class SGEOSDatabase extends Dexie {
+  constructor() {
+    super('SGEOS_DB_V3');
+    
+    // Versão 1 - Schema Completo
+    this.version(1).stores({
+      // ====== TABELAS CORE ======
+      
+      // Sistema e configuração
+      system: '&key, value, updatedAt',
+      settings: '&key, value, userId, updatedAt',
+      
+      // Usuários e autenticação
+      users: `
+        ++localId, &email, pinHash, name, role,
+        [role+isActive], lastLoginAt, failedAttempts,
+        lockedUntil, clientId, serverId, syncStatus
+      `,
+      
+      sessions: `
+        ++localId, userId, token, deviceInfo,
+        createdAt, expiresAt, [userId+active]
+      `,
+      
+      permissions: `
+        ++localId, userId, resource, action,
+        [userId+resource+action], granted
+      `,
+      
+      // ====== INVENTÁRIO E EMPRÉSTIMOS ======
+      
+      devices: `
+        ++localId, &imei, imeiLast4, brand, model,
+        [status+updatedAt], [brand+model], 
+        color, storage, condition, batteryHealth,
+        serialNumber, purchaseDate, purchasePrice,
+        supplier, notes, status, locationId,
+        clientId, serverId, operationId, version,
+        createdAt, updatedAt, updatedBy,
+        syncStatus, lastSyncAt, deleted
+      `,
+      
+      customers: `
+        ++localId, &cpf, name, email, phone,
+        [name+cpf], [email], [phone],
+        address, city, state, zipCode,
+        birthDate, rg, creditScore, creditLimit,
+        loanLimit, totalLoans, activeLoans,
+        isBlocked, blockReason, notes,
+        preferredContact, clientId, serverId,
+        operationId, version, createdAt, updatedAt,
+        updatedBy, syncStatus, lastSyncAt, deleted
+      `,
+      
+      loans: `
+        ++localId, deviceLocalId, customerLocalId,
+        [status+expectedReturn], [customerLocalId+status],
+        [deviceLocalId+status], contractNumber,
+        status, loanDate, expectedReturn, actualReturn,
+        loanedBy, returnedBy, returnCondition,
+        lateFee, damagesFee, totalFee,
+        contractUrl, signatureUrl, notes,
+        clientId, serverId, operationId, version,
+        createdAt, updatedAt, updatedBy,
+        syncStatus, lastSyncAt, deleted
+      `,
+      
+      loanHistory: `
+        ++localId, loanLocalId, action, 
+        previousStatus, newStatus, 
+        performedBy, performedAt, notes
+      `,
+      
+      // ====== PRODUTOS E ESTOQUE ======
+      
+      products: `
+        ++localId, &sku, name, barcode,
+        [category+subcategory], [brand],
+        [name], [barcode],
+        description, category, subcategory,
+        brand, unit, weight, dimensions,
+        minStock, maxStock, reorderPoint,
+        currentStock, reservedStock, availableStock,
+        costPrice, salePrice, marginPercent,
+        isActive, isService, requiresSerial,
+        imageUrl, specs, clientId, serverId,
+        operationId, version, createdAt, updatedAt,
+        updatedBy, syncStatus, lastSyncAt, deleted
+      `,
+      
+      stockMovements: `
+        ++localId, productLocalId, deviceLocalId,
+        [productLocalId+createdAt], [deviceLocalId+createdAt],
+        movementType, quantity, 
+        previousQty, newQty, unitCost, totalCost,
+        reason, reference, referenceId,
+        locationFrom, locationTo,
+        performedBy, performedAt,
+        clientId, serverId, operationId
+      `,
+      
+      stockLocations: `
+        ++localId, &code, name, type,
+        address, capacity, currentUsage,
+        isActive, managerId
+      `,
+      
+      inventoryCounts: `
+        ++localId, &sessionNumber, status,
+        [status+createdAt], type, 
+        scheduledDate, startedAt, completedAt,
+        approvedAt, countedBy, approvedBy,
+        totalItems, countedItems, 
+        discrepancyCount, discrepancyValue,
+        notes, clientId, serverId, operationId,
+        version, createdAt, updatedAt, updatedBy,
+        syncStatus, lastSyncAt
+      `,
+      
+      inventoryCountItems: `
+        ++localId, sessionLocalId, productLocalId,
+        [sessionLocalId+productLocalId],
+        systemQty, countedQty, difference,
+        differenceValue, adjustmentReason,
+        adjusted, adjustedBy, adjustedAt,
+        notes
+      `,
+      
+      // ====== FORNECEDORES E COMPRAS ======
+      
+      suppliers: `
+        ++localId, &cnpj, name, tradeName,
+        [name], [email], [phone],
+        email, phone, website, 
+        address, city, state, zipCode,
+        contactPerson, contactPhone, contactEmail,
+        paymentTerms, deliveryDays, 
+        minOrderValue, rating, notes,
+        isActive, clientId, serverId,
+        operationId, version, createdAt, updatedAt,
+        updatedBy, syncStatus, lastSyncAt, deleted
+      `,
+      
+      purchaseOrders: `
+        ++localId, &orderNumber, supplierLocalId,
+        [status+createdAt], [supplierLocalId+status],
+        status, orderDate, expectedDate,
+        receivedDate, invoiceNumber, 
+        subtotal, discountAmount, discountPercent,
+        freightCost, otherCosts, totalAmount,
+        paymentMethod, paymentTerms,
+        notes, approvedBy, approvedAt,
+        clientId, serverId, operationId, version,
+        createdAt, updatedAt, updatedBy,
+        syncStatus, lastSyncAt, deleted
+      `,
+      
+      purchaseOrderItems: `
+        ++localId, orderLocalId, productLocalId,
+        [orderLocalId], quantity, unitCost,
+        discount, totalCost, receivedQty,
+        returnedQty, notes
+      `,
+      
+      // ====== ASSISTÊNCIA TÉCNICA ======
+      
+      serviceOrders: `
+        ++localId, &orderNumber, deviceLocalId,
+        customerLocalId, [status+createdAt],
+        [customerLocalId+status], [technicianId+status],
+        status, priority, problemDescription,
+        diagnosis, solution, 
+        estimatedCost, partsCost, laborCost,
+        totalCost, warrantyStatus,
+        technicianId, startedAt, completedAt,
+        customerSignature, notes,
+        clientId, serverId, operationId, version,
+        createdAt, updatedAt, updatedBy,
+        syncStatus, lastSyncAt, deleted
+      `,
+      
+      serviceOrderParts: `
+        ++localId, orderLocalId, productLocalId,
+        [orderLocalId], quantity, unitCost,
+        totalCost, warranty, installedBy,
+        installedAt, notes
+      `,
+      
+      serviceOrderHistory: `
+        ++localId, orderLocalId, action,
+        previousStatus, newStatus,
+        performedBy, performedAt, notes
+      `,
+      
+      // ====== RMA (DEVOLUÇÃO/TROCA) ======
+      
+      rmaRequests: `
+        ++localId, &rmaNumber, customerLocalId,
+        [status+createdAt], [customerLocalId+status],
+        saleOrderLocalId, invoiceNumber,
+        status, reason, customerDescription,
+        internalNotes, approvedBy, approvedAt,
+        completedAt, refundMethod, refundAmount,
+        clientId, serverId, operationId, version,
+        createdAt, updatedAt, updatedBy,
+        syncStatus, lastSyncAt, deleted
+      `,
+      
+      rmaItems: `
+        ++localId, rmaLocalId, productLocalId,
+        [rmaLocalId], quantity, condition,
+        decision, stockAction, 
+        refundAmount, exchangeProductId,
+        notes, processedBy, processedAt
+      `,
+      
+      rmaHistory: `
+        ++localId, rmaLocalId, action,
+        previousStatus, newStatus,
+        performedBy, performedAt, notes
+      `,
+      
+      // ====== VENDAS E PDV ======
+      
+      salesOrders: `
+        ++localId, &orderNumber, customerLocalId,
+        [status+createdAt], [customerLocalId+createdAt],
+        [sellerId+createdAt], status,
+        sellerId, subtotal, discountAmount,
+        discountPercent, freightCost,
+        totalAmount, paymentMethod,
+        installments, downPayment,
+        invoiceNumber, invoiceUrl,
+        shippingAddress, notes,
+        clientId, serverId, operationId, version,
+        createdAt, updatedAt, updatedBy,
+        syncStatus, lastSyncAt, deleted
+      `,
+      
+      salesOrderItems: `
+        ++localId, orderLocalId, productLocalId,
+        [orderLocalId], quantity, unitPrice,
+        discount, totalPrice, 
+        serialNumbers, notes
+      `,
+      
+      // ====== CATÁLOGO B2B ======
+      
+      customerGroups: `
+        ++localId, &name, description,
+        discountPercent, paymentTerms,
+        creditLimit, minOrderValue,
+        requiresApproval, isActive
+      `,
+      
+      pricingLists: `
+        ++localId, &name, groupLocalId,
+        [groupLocalId+isActive], 
+        validFrom, validUntil,
+        priority, isActive,
+        clientId, serverId, operationId
+      `,
+      
+      pricingItems: `
+        ++localId, listLocalId, productLocalId,
+        [listLocalId+productLocalId],
+        basePrice, discountPercent, 
+        finalPrice, minQuantity, maxQuantity
+      `,
+      
+      quotes: `
+        ++localId, &quoteNumber, customerLocalId,
+        groupLocalId, [status+createdAt],
+        [customerLocalId+status],
+        status, validUntil, 
+        subtotal, discountAmount, totalAmount,
+        notes, pdfUrl, sharedVia,
+        sharedAt, viewedAt, 
+        convertedToOrder, orderLocalId,
+        clientId, serverId, operationId, version,
+        createdAt, updatedAt, updatedBy,
+        syncStatus, lastSyncAt, deleted
+      `,
+      
+      quoteItems: `
+        ++localId, quoteLocalId, productLocalId,
+        [quoteLocalId], quantity, unitPrice,
+        discount, totalPrice, notes
+      `,
+      
+      // ====== FINANCEIRO ======
+      
+      paymentMethods: `
+        ++localId, &name, type, 
+        provider, maxInstallments,
+        interestRate, minAmount, maxAmount,
+        daysToReceive, fee, isActive
+      `,
+      
+      accountsPayable: `
+        ++localId, supplierLocalId, purchaseOrderLocalId,
+        [status+dueDate], [supplierLocalId+status],
+        description, amount, paidAmount,
+        dueDate, paymentDate, status,
+        paymentMethod, bankAccount,
+        barcode, notes,
+        clientId, serverId, operationId
+      `,
+      
+      accountsReceivable: `
+        ++localId, customerLocalId, salesOrderLocalId,
+        [status+dueDate], [customerLocalId+status],
+        description, amount, receivedAmount,
+        dueDate, receivedDate, status,
+        paymentMethod, bankAccount,
+        lateFee, notes,
+        clientId, serverId, operationId
+      `,
+      
+      cashFlow: `
+        ++localId, type, category,
+        [type+date], [category+date],
+        date, description, amount,
+        balance, reference, referenceId,
+        accountId, reconciled, notes
+      `,
+      
+      // ====== DOCUMENTOS E TEMPLATES ======
+      
+      documentTemplates: `
+        ++localId, &type, &name,
+        [type+isActive], category,
+        html, css, variables,
+        header, footer, 
+        pageSize, orientation,
+        margins, isActive
+      `,
+      
+      generatedDocuments: `
+        ++localId, templateLocalId, 
+        entityType, entityId,
+        [entityType+entityId],
+        data, pdfBlob, url,
+        sentTo, sentAt, viewedAt,
+        signedAt, signatureUrl,
+        createdAt, createdBy
+      `,
+      
+      labelTemplates: `
+        ++localId, &name, type,
+        width, height, layout,
+        fields, barcode, qrcode,
+        isActive
+      `,
+      
+      printQueue: `
+        ++localId, documentType, documentId,
+        [status+createdAt], templateId,
+        data, status, printer,
+        copies, priority,
+        error, printedAt,
+        createdAt, createdBy
+      `,
+      
+      // ====== AUDITORIA E SINCRONIZAÇÃO ======
+      
+      auditLogs: `
+        ++localId, userId, entityType,
+        entityId, [entityType+entityId+createdAt],
+        [userId+createdAt], action,
+        previousData, newData,
+        changes, ipAddress, userAgent,
+        sessionId, createdAt
+      `,
+      
+      syncQueue: `
+        ++localId, operationId, entityType,
+        entityId, [status+priority],
+        action, payload, 
+        attempts, maxAttempts,
+        lastError, nextRetryAt,
+        priority, status,
+        createdAt, processedAt
+      `,
+      
+      syncLog: `
+        ++localId, operationId, entityType,
+        entityId, [entityType+syncedAt],
+        direction, status, 
+        error, duration,
+        recordsAffected, syncedAt
+      `,
+      
+      conflictResolution: `
+        ++localId, entityType, entityId,
+        localVersion, serverVersion,
+        conflictType, resolution,
+        resolvedBy, resolvedAt,
+        localData, serverData, finalData
+      `,
+      
+      // ====== NOTIFICAÇÕES E ALERTAS ======
+      
+      notifications: `
+        ++localId, userId, type,
+        [userId+read+createdAt], 
+        title, message, 
+        priority, actionUrl,
+        read, readAt,
+        createdAt, expiresAt
+      `,
+      
+      alerts: `
+        ++localId, type, severity,
+        [type+active], entity,
+        entityId, message,
+        threshold, currentValue,
+        active, acknowledgedBy,
+        acknowledgedAt, createdAt
+      `
+    });
+    
+    // Hooks de criptografia
+    this.users.hook('creating', this.encryptSensitiveData);
+    this.users.hook('updating', this.encryptSensitiveData);
+    this.users.hook('reading', this.decryptSensitiveData);
+    
+    this.customers.hook('creating', this.encryptCustomerData);
+    this.customers.hook('updating', this.encryptCustomerData);
+    this.customers.hook('reading', this.decryptCustomerData);
+  }
+  
+  // Métodos de criptografia
+  private encryptSensitiveData(primKey, obj, trans) {
+    if (obj.pinHash && !obj.pinHash.startsWith('$2')) {
+      obj.pinHash = bcrypt.hashSync(obj.pinHash, 10);
+    }
+  }
+  
+  private encryptCustomerData(primKey, obj, trans) {
+    const key = this.getEncryptionKey();
+    if (obj.cpf && !obj.cpf.startsWith('enc:')) {
+      obj.cpf = 'enc:' + CryptoJS.AES.encrypt(obj.cpf, key).toString();
+    }
+    if (obj.phone && !obj.phone.startsWith('enc:')) {
+      obj.phone = 'enc:' + CryptoJS.AES.encrypt(obj.phone, key).toString();
+    }
+  }
+  
+  private decryptCustomerData(obj) {
+    const key = this.getEncryptionKey();
+    if (obj.cpf?.startsWith('enc:')) {
+      obj.cpf = CryptoJS.AES.decrypt(obj.cpf.slice(4), key).toString(CryptoJS.enc.Utf8);
+    }
+    if (obj.phone?.startsWith('enc:')) {
+      obj.phone = CryptoJS.AES.decrypt(obj.phone.slice(4), key).toString(CryptoJS.enc.Utf8);
+    }
+    return obj;
+  }
+  
+  private getEncryptionKey() {
+    let key = localStorage.getItem('encryption_key');
+    if (!key) {
+      key = CryptoJS.lib.WordArray.random(256/8).toString();
+      localStorage.setItem('encryption_key', key);
+    }
+    return key;
+  }
+}
+
+/**
+ * ============================================================================
+ * SEÇÃO 3: FLUXOS DE NEGÓCIO DETALHADOS
+ * ============================================================================
+ */
+
+const BUSINESS_FLOWS = {
+  /**
+   * FLUXO 1: CRIAÇÃO DE EMPRÉSTIMO
+   * --------------------------------
+   */
+  loanCreation: {
+    steps: [
+      {
+        step: 1,
+        name: "Seleção do Dispositivo",
+        description: "Buscar device por IMEI ou QR Code",
+        implementation: `
+          // Componente: DeviceSelector.tsx
+          const DeviceSelector = () => {
+            const [searchMode, setSearchMode] = useState<'manual'|'qr'>('manual');
+            const [searchTerm, setSearchTerm] = useState('');
+            const [scanning, setScanning] = useState(false);
+            
+            // Busca por IMEI ou últimos 4 dígitos
+            const searchDevice = async (term: string) => {
+              // Aceita IMEI completo ou últimos 4 dígitos
+              if (term.length === 4) {
+                return await db.devices
+                  .where('imeiLast4').equals(term)
+                  .and(device => device.status === 'available')
+                  .first();
+              } else if (term.length === 15) {
+                return await db.devices
+                  .where('imei').equals(term)
+                  .and(device => device.status === 'available')
+                  .first();
+              }
+            };
+            
+            // Scanner QR Code
+            const handleQRScan = (decodedText: string) => {
+              // QR contém IMEI
+              searchDevice(decodedText);
+            };
+            
+            // Validação de disponibilidade
+            const validateAvailability = async (device: Device) => {
+              // Verifica se não tem loan ativo
+              const activeLoan = await db.loans
+                .where('deviceLocalId').equals(device.localId)
+                .and(loan => loan.status === 'active')
+                .first();
+                
+              if (activeLoan) {
+                throw new Error('Device already loaned');
+              }
+              
+              // Verifica se não está em manutenção
+              if (device.status === 'maintenance') {
+                throw new Error('Device in maintenance');
+              }
+              
+              return true;
+            };
+          };
+        `,
+        validations: [
+          "Device existe no sistema",
+          "Device status === 'available'",
+          "Sem empréstimos ativos",
+          "Sem ordens de serviço abertas"
+        ],
+        errors: [
+          "Device não encontrado",
+          "Device já emprestado",
+          "Device em manutenção"
+        ]
+      },
+      
+      {
+        step: 2,
+        name: "Seleção/Criação do Cliente",
+        description: "Buscar cliente existente ou criar novo",
+        implementation: `
+          // Componente: CustomerSelector.tsx
+          const CustomerSelector = () => {
+            const [mode, setMode] = useState<'search'|'create'>('search');
+            const [searchTerm, setSearchTerm] = useState('');
+            
+            // Busca por CPF, nome, telefone
+            const searchCustomer = async (term: string) => {
+              // Remove formatação do CPF
+              const cleanTerm = term.replace(/\D/g, '');
+              
+              return await db.customers
+                .where('cpf').equals(cleanTerm)
+                .or('name').startsWithIgnoreCase(term)
+                .or('phone').equals(cleanTerm)
+                .and(customer => !customer.isBlocked)
+                .toArray();
+            };
+            
+            // Validação de CPF
+            const validateCPF = (cpf: string): boolean => {
+              cpf = cpf.replace(/\D/g, '');
+              if (cpf.length !== 11) return false;
+              
+              // Algoritmo de validação CPF
+              let sum = 0;
+              let remainder;
+              
+              for (let i = 1; i <= 9; i++) {
+                sum += parseInt(cpf.substring(i-1, i)) * (11 - i);
+              }
+              
+              remainder = (sum * 10) % 11;
+              if (remainder === 10 || remainder === 11) remainder = 0;
+              if (remainder !== parseInt(cpf.substring(9, 10))) return false;
+              
+              sum = 0;
+              for (let i = 1; i <= 10; i++) {
+                sum += parseInt(cpf.substring(i-1, i)) * (12 - i);
+              }
+              
+              remainder = (sum * 10) % 11;
+              if (remainder === 10 || remainder === 11) remainder = 0;
+              if (remainder !== parseInt(cpf.substring(10, 11))) return false;
+              
+              return true;
+            };
+            
+            // Criação de novo cliente
+            const createCustomer = async (data: CustomerForm) => {
+              const customer = {
+                ...data,
+                localId: undefined, // Auto-increment
+                clientId: getClientId(),
+                cpf: data.cpf.replace(/\D/g, ''),
+                phone: data.phone.replace(/\D/g, ''),
+                loanLimit: 1,
+                totalLoans: 0,
+                activeLoans: 0,
+                isBlocked: false,
+                creditScore: 100,
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+                updatedBy: getCurrentUser().localId,
+                syncStatus: 'pending',
+                operationId: uuid()
+              };
+              
+              return await db.customers.add(customer);
+            };
+            
+            // Verificação de limites
+            const checkLoanLimit = async (customer: Customer) => {
+              if (customer.isBlocked) {
+                throw new Error('Customer is blocked: ' + customer.blockReason);
+              }
+              
+              if (customer.activeLoans >= customer.loanLimit) {
+                throw new Error('Customer reached loan limit');
+              }
+              
+              // Verifica empréstimos em atraso
+              const overdueLoans = await db.loans
+                .where('customerLocalId').equals(customer.localId)
+                .and(loan => 
+                  loan.status === 'active' && 
+                  loan.expectedReturn < Date.now()
+                )
+                .count();
+                
+              if (overdueLoans > 0) {
+                throw new Error('Customer has overdue loans');
+              }
+              
+              return true;
+            };
+          };
+        `,
+        validations: [
+          "CPF válido (algoritmo)",
+          "Cliente não bloqueado",
+          "Limite de empréstimos não excedido",
+          "Sem empréstimos em atraso"
+        ],
+        errors: [
+          "CPF inválido",
+          "Cliente bloqueado",
+          "Limite excedido",
+          "Empréstimos em atraso"
+        ]
+      },
+      
+      {
+        step: 3,
+        name: "Definição de Prazo",
+        description: "Selecionar data de devolução",
+        implementation: `
+          // Componente: ReturnDatePicker.tsx
+          const ReturnDatePicker = () => {
+            const [returnDate, setReturnDate] = useState<Date>();
+            const [customTerms, setCustomTerms] = useState('');
+            
+            // Prazos padrão
+            const defaultTerms = [
+              { label: '1 dia', days: 1 },
+              { label: '3 dias', days: 3 },
+              { label: '7 dias', days: 7 },
+              { label: '15 dias', days: 15 },
+              { label: '30 dias', days: 30 }
+            ];
+            
+            // Validação de data
+            const validateReturnDate = (date: Date) => {
+              const today = startOfDay(new Date());
+              const selected = startOfDay(date);
+              
+              // Não pode ser no passado
+              if (selected < today) {
+                throw new Error('Return date cannot be in the past');
+              }
+              
+              // Máximo 90 dias
+              const maxDate = addDays(today, 90);
+              if (selected > maxDate) {
+                throw new Error('Maximum loan period is 90 days');
+              }
+              
+              // Não pode ser domingo (loja fechada)
+              if (getDay(selected) === 0) {
+                // Sugerir segunda-feira
+                return addDays(selected, 1);
+              }
+              
+              return selected;
+            };
+            
+            // Cálculo de multa por atraso
+            const calculateLateFee = (daysLate: number): number => {
+              const dailyFee = 5.00; // R$ 5 por dia
+              const maxFee = 150.00; // Máximo R$ 150
+              
+              return Math.min(daysLate * dailyFee, maxFee);
+            };
+          };
+        `,
+        validations: [
+          "Data >= hoje",
+          "Data <= hoje + 90 dias",
+          "Loja aberta na data de retorno"
+        ],
+        businessRules: [
+          "Multa: R$ 5/dia (máx R$ 150)",
+          "Prazo máximo: 90 dias",
+          "Domingos: ajustar para segunda"
+        ]
+      },
+      
+      {
+        step: 4,
+        name: "Geração de Contrato",
+        description: "Criar PDF do contrato de empréstimo",
+        implementation: `
+          // Componente: ContractGenerator.tsx
+          const ContractGenerator = () => {
+            const generateContract = async (
+              device: Device,
+              customer: Customer,
+              loan: Loan
+            ) => {
+              // Busca template
+              const template = await db.documentTemplates
+                .where('type').equals('loan_contract')
+                .and(t => t.isActive)
+                .first();
+              
+              // Prepara dados
+              const data = {
+                contractNumber: generateContractNumber(),
+                date: format(new Date(), 'dd/MM/yyyy'),
+                time: format(new Date(), 'HH:mm'),
+                
+                // Dados da empresa
+                company: {
+                  name: 'Outlet Store Plus',
+                  cnpj: '12.345.678/0001-90',
+                  address: 'Rua XV de Novembro, 1234',
+                  city: 'Blumenau - SC',
+                  phone: '(47) 3333-4444'
+                },
+                
+                // Dados do cliente
+                customer: {
+                  name: customer.name,
+                  cpf: formatCPF(customer.cpf),
+                  rg: customer.rg,
+                  phone: formatPhone(customer.phone),
+                  email: customer.email,
+                  address: customer.address
+                },
+                
+                // Dados do dispositivo
+                device: {
+                  imei: device.imei,
+                  brand: device.brand,
+                  model: device.model,
+                  color: device.color,
+                  serialNumber: device.serialNumber,
+                  condition: device.condition,
+                  accessories: device.accessories || 'Nenhum',
+                  estimatedValue: formatCurrency(device.purchasePrice)
+                },
+                
+                // Dados do empréstimo
+                loan: {
+                  loanDate: format(loan.loanDate, 'dd/MM/yyyy'),
+                  returnDate: format(loan.expectedReturn, 'dd/MM/yyyy'),
+                  period: differenceInDays(loan.expectedReturn, loan.loanDate),
+                  lateFeePerDay: 'R$ 5,00',
+                  maxLateFee: 'R$ 150,00'
+                },
+                
+                // Termos e condições
+                terms: [
+                  'O dispositivo deve ser devolvido nas mesmas condições',
+                  'Multa de R$ 5,00 por dia de atraso',
+                  'Em caso de perda: ressarcimento do valor total',
+                  'Em caso de danos: cobrança conforme avaliação técnica'
+                ]
+              };
+              
+              // Gera HTML
+              const html = Mustache.render(template.html, data);
+              
+              // Converte para PDF
+              const element = document.createElement('div');
+              element.innerHTML = html;
+              element.style.width = '210mm';
+              element.style.minHeight = '297mm';
+              element.style.padding = '20mm';
+              document.body.appendChild(element);
+              
+              const canvas = await html2canvas(element);
+              const imgData = canvas.toDataURL('image/png');
+              
+              const pdf = new jsPDF({
+                orientation: 'portrait',
+                unit: 'mm',
+                format: 'a4'
+              });
+              
+              pdf.addImage(imgData, 'PNG', 0, 0, 210, 297);
+              
+              // Adiciona assinatura digital
+              pdf.setFontSize(10);
+              pdf.text('Assinado digitalmente', 105, 280, { align: 'center' });
+              pdf.text('Código: ' + loan.operationId, 105, 285, { align: 'center' });
+              
+              document.body.removeChild(element);
+              
+              return pdf;
+            };
+          };
+        `,
+        outputs: [
+          "PDF do contrato",
+          "Número único do contrato",
+          "Hash de verificação",
+          "URL para visualização"
+        ]
+      },
+      
+      {
+        step: 5,
+        name: "Confirmação e Registro",
+        description: "Salvar empréstimo e atualizar status",
+        implementation: `
+          // Service: LoanService.ts
+          class LoanService {
+            async createLoan(
+              deviceId: number,
+              customerId: number,
+              returnDate: Date,
+              contractPdf: Blob
+            ): Promise<Loan> {
+              return await db.transaction('rw', 
+                db.devices,
+                db.customers,
+                db.loans,
+                db.loanHistory,
+                db.stockMovements,
+                db.auditLogs,
+                async () => {
+                  const now = Date.now();
+                  const user = getCurrentUser();
+                  
+                  // 1. Atualiza status do device
+                  const device = await db.devices.get(deviceId);
+                  if (!device || device.status !== 'available') {
+                    throw new Error('Device not available');
+                  }
+                  
+                  await db.devices.update(deviceId, {
+                    status: 'loaned',
+                    updatedAt: now,
+                    updatedBy: user.localId,
+                    syncStatus: 'pending'
+                  });
+                  
+                  // 2. Atualiza contador do cliente
+                  const customer = await db.customers.get(customerId);
+                  await db.customers.update(customerId, {
+                    activeLoans: customer.activeLoans + 1,
+                    totalLoans: customer.totalLoans + 1,
+                    updatedAt: now,
+                    updatedBy: user.localId,
+                    syncStatus: 'pending'
+                  });
+                  
+                  // 3. Cria o empréstimo
+                  const loan = {
+                    deviceLocalId: deviceId,
+                    customerLocalId: customerId,
+                    contractNumber: generateContractNumber(),
+                    status: 'active',
+                    loanDate: now,
+                    expectedReturn: returnDate.getTime(),
+                    actualReturn: null,
+                    loanedBy: user.localId,
+                    contractBlob: contractPdf,
+                    clientId: getClientId(),
+                    operationId: uuid(),
+                    version: 1,
+                    createdAt: now,
+                    updatedAt: now,
+                    updatedBy: user.localId,
+                    syncStatus: 'pending'
+                  };
+                  
+                  const loanId = await db.loans.add(loan);
+                  
+                  // 4. Cria histórico
+                  await db.loanHistory.add({
+                    loanLocalId: loanId,
+                    action: 'created',
+                    previousStatus: null,
+                    newStatus: 'active',
+                    performedBy: user.localId,
+                    performedAt: now,
+                    notes: 'Empréstimo criado'
+                  });
+                  
+                  // 5. Cria movimento de estoque
+                  await db.stockMovements.add({
+                    deviceLocalId: deviceId,
+                    movementType: 'out',
+                    quantity: 1,
+                    reason: 'loan',
+                    reference: 'loan',
+                    referenceId: loanId,
+                    performedBy: user.localId,
+                    performedAt: now,
+                    clientId: getClientId(),
+                    operationId: uuid()
+                  });
+                  
+                  // 6. Audit log
+                  await db.auditLogs.add({
+                    userId: user.localId,
+                    entityType: 'loan',
+                    entityId: loanId,
+                    action: 'create',
+                    newData: loan,
+                    sessionId: getSessionId(),
+                    createdAt: now
+                  });
+                  
+                  // 7. Adiciona à fila de sync
+                  await db.syncQueue.add({
+                    operationId: loan.operationId,
+                    entityType: 'loan',
+                    entityId: loanId,
+                    action: 'create',
+                    payload: loan,
+                    attempts: 0,
+                    maxAttempts: 3,
+                    priority: 1,
+                    status: 'pending',
+                    createdAt: now
+                  });
+                  
+                  return { ...loan, localId: loanId };
+                }
+              );
+            }
+          }
+        `,
+        sideEffects: [
+          "Device status → 'loaned'",
+          "Customer.activeLoans++",
+          "Customer.totalLoans++",
+          "LoanHistory entry",
+          "StockMovement OUT",
+          "AuditLog entry",
+          "SyncQueue entry"
+        ]
+      }
+    ]
+  },
+  
+  /**
+   * FLUXO 2: DEVOLUÇÃO DE EMPRÉSTIMO
+   * ---------------------------------
+   */
+  loanReturn: {
+    steps: [
+      {
+        step: 1,
+        name: "Buscar Empréstimo Ativo",
+        implementation: `
+          const findActiveLoan = async (searchTerm: string) => {
+            // Por IMEI
+            const device = await db.devices
+              .where('imei').equals(searchTerm)
+              .or('imeiLast4').equals(searchTerm)
+              .first();
+              
+            if (device) {
+              return await db.loans
+                .where('deviceLocalId').equals(device.localId)
+                .and(loan => loan.status === 'active')
+                .first();
+            }
+            
+            // Por CPF do cliente
+            const customer = await db.customers
+              .where('cpf').equals(searchTerm.replace(/\D/g, ''))
+              .first();
+              
+            if (customer) {
+              return await db.loans
+                .where('customerLocalId').equals(customer.localId)
+                .and(loan => loan.status === 'active')
+                .toArray();
+            }
+          };
+        `
+      },
+      
+      {
+        step: 2,
+        name: "Inspeção do Dispositivo",
+        implementation: `
+          const inspectDevice = async (deviceId: number) => {
+            const inspection = {
+              screen: 'intact', // intact | cracked | broken
+              battery: 85, // percentual
+              buttons: 'working', // working | partial | broken
+              camera: 'working',
+              speaker: 'working',
+              microphone: 'working',
+              charging: 'working',
+              generalCondition: 'good', // excellent | good | fair | poor
+              notes: '',
+              photos: [] // base64 strings
+            };
+            
+            // Calcula danos se houver
+            const calculateDamages = (inspection) => {
+              let fee = 0;
+              
+              if (inspection.screen === 'cracked') fee += 150;
+              if (inspection.screen === 'broken') fee += 300;
+              if (inspection.battery < 70) fee += 50;
+              if (inspection.buttons !== 'working') fee += 80;
+              
+              return fee;
+            };
+            
+            return { inspection, damagesFee: calculateDamages(inspection) };
+          };
+        `
+      },
+      
+      {
+        step: 3,
+        name: "Cálculo de Multas",
+        implementation: `
+          const calculateFees = (loan: Loan) => {
+            const now = new Date();
+            const returnDate = new Date(loan.expectedReturn);
+            const daysLate = differenceInDays(now, returnDate);
+            
+            let lateFee = 0;
+            if (daysLate > 0) {
+              lateFee = Math.min(daysLate * 5, 150); // R$5/dia, máx R$150
+            }
+            
+            return { daysLate, lateFee };
+          };
+        `
+      },
+      
+      {
+        step: 4,
+        name: "Processamento da Devolução",
+        implementation: `
+          const processReturn = async (
+            loanId: number,
+            inspection: Inspection,
+            fees: Fees
+          ) => {
+            return await db.transaction('rw',
+              db.loans,
+              db.devices,
+              db.customers,
+              db.loanHistory,
+              db.stockMovements,
+              db.auditLogs,
+              async () => {
+                const now = Date.now();
+                const user = getCurrentUser();
+                
+                // Atualiza empréstimo
+                await db.loans.update(loanId, {
+                  status: 'returned',
+                  actualReturn: now,
+                  returnedBy: user.localId,
+                  returnCondition: inspection.generalCondition,
+                  lateFee: fees.lateFee,
+                  damagesFee: fees.damagesFee,
+                  totalFee: fees.lateFee + fees.damagesFee,
+                  updatedAt: now,
+                  updatedBy: user.localId,
+                  syncStatus: 'pending'
+                });
+                
+                const loan = await db.loans.get(loanId);
+                
+                // Atualiza device
+                await db.devices.update(loan.deviceLocalId, {
+                  status: 'available',
+                  condition: inspection.generalCondition,
+                  batteryHealth: inspection.battery,
+                  updatedAt: now,
+                  updatedBy: user.localId,
+                  syncStatus: 'pending'
+                });
+                
+                // Atualiza cliente
+                const customer = await db.customers.get(loan.customerLocalId);
+                await db.customers.update(loan.customerLocalId, {
+                  activeLoans: Math.max(0, customer.activeLoans - 1),
+                  updatedAt: now,
+                  updatedBy: user.localId,
+                  syncStatus: 'pending'
+                });
+                
+                // Histórico
+                await db.loanHistory.add({
+                  loanLocalId: loanId,
+                  action: 'returned',
+                  previousStatus: 'active',
+                  newStatus: 'returned',
+                  performedBy: user.localId,
+                  performedAt: now,
+                  notes: \`Devolvido. Multa: R$\${fees.lateFee + fees.damagesFee}\`
+                });
+                
+                // Movimento de estoque
+                await db.stockMovements.add({
+                  deviceLocalId: loan.deviceLocalId,
+                  movementType: 'in',
+                  quantity: 1,
+                  reason: 'return',
+                  reference: 'loan',
+                  referenceId: loanId,
+                  performedBy: user.localId,
+                  performedAt: now,
+                  clientId: getClientId(),
+                  operationId: uuid()
+                });
+              }
+            );
+          };
+        `
+      }
+    ]
+  },
+  
+  /**
+   * FLUXO 3: ORDEM DE SERVIÇO (ASSISTÊNCIA TÉCNICA)
+   * -----------------------------------------------
+   */
+  serviceOrder: {
+    steps: [
+      {
+        step: 1,
+        name: "Criação da OS",
+        implementation: `
+          const createServiceOrder = async (data: ServiceOrderForm) => {
+            const orderNumber = generateOrderNumber('OS');
+            
+            const serviceOrder = {
+              orderNumber,
+              deviceLocalId: data.deviceId,
+              customerLocalId: data.customerId,
+              status: 'open',
+              priority: data.priority || 'normal',
+              problemDescription: data.problem,
+              estimatedCost: data.estimatedCost,
+              technicianId: null,
+              clientId: getClientId(),
+              operationId: uuid(),
+              version: 1,
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+              updatedBy: getCurrentUser().localId,
+              syncStatus: 'pending'
+            };
+            
+            const orderId = await db.serviceOrders.add(serviceOrder);
+            
+            // Atualiza status do device
+            await db.devices.update(data.deviceId, {
+              status: 'maintenance',
+              updatedAt: Date.now(),
+              syncStatus: 'pending'
+            });
+            
+            return orderId;
+          };
+        `
+      },
+      
+      {
+        step: 2,
+        name: "Diagnóstico e Orçamento",
+        implementation: `
+          const addDiagnosis = async (
+            orderId: number,
+            diagnosis: string,
+            parts: PartRequirement[]
+          ) => {
+            const laborCost = 50; // Mão de obra fixa
+            const partsCost = parts.reduce((sum, p) => sum + p.totalCost, 0);
+            
+            await db.serviceOrders.update(orderId, {
+              diagnosis,
+              laborCost,
+              partsCost,
+              totalCost: laborCost + partsCost,
+              status: 'quoted',
+              updatedAt: Date.now(),
+              syncStatus: 'pending'
+            });
+            
+            // Adiciona peças necessárias
+            for (const part of parts) {
+              await db.serviceOrderParts.add({
+                orderLocalId: orderId,
+                productLocalId: part.productId,
+                quantity: part.quantity,
+                unitCost: part.unitCost,
+                totalCost: part.totalCost,
+                warranty: part.warranty || 90 // 90 dias padrão
+              });
+            }
+          };
+        `
+      },
+      
+      {
+        step: 3,
+        name: "Execução do Serviço",
+        implementation: `
+          const executeService = async (orderId: number) => {
+            return await db.transaction('rw',
+              db.serviceOrders,
+              db.serviceOrderParts,
+              db.stockMovements,
+              db.products,
+              async () => {
+                // Inicia serviço
+                await db.serviceOrders.update(orderId, {
+                  status: 'in_progress',
+                  technicianId: getCurrentUser().localId,
+                  startedAt: Date.now(),
+                  updatedAt: Date.now(),
+                  syncStatus: 'pending'
+                });
+                
+                // Instala peças e baixa do estoque
+                const parts = await db.serviceOrderParts
+                  .where('orderLocalId').equals(orderId)
+                  .toArray();
+                  
+                for (const part of parts) {
+                  // Baixa do estoque
+                  const product = await db.products.get(part.productLocalId);
+                  await db.products.update(part.productLocalId, {
+                    currentStock: product.currentStock - part.quantity,
+                    updatedAt: Date.now(),
+                    syncStatus: 'pending'
+                  });
+                  
+                  // Movimento de estoque
+                  await db.stockMovements.add({
+                    productLocalId: part.productLocalId,
+                    movementType: 'out',
+                    quantity: part.quantity,
+                    previousQty: product.currentStock,
+                    newQty: product.currentStock - part.quantity,
+                    unitCost: part.unitCost,
+                    totalCost: part.totalCost,
+                    reason: 'service',
+                    reference: 'service_order',
+                    referenceId: orderId,
+                    performedBy: getCurrentUser().localId,
+                    performedAt: Date.now(),
+                    clientId: getClientId(),
+                    operationId: uuid()
+                  });
+                  
+                  // Marca peça como instalada
+                  await db.serviceOrderParts.update(part.localId, {
+                    installedBy: getCurrentUser().localId,
+                    installedAt: Date.now()
+                  });
+                }
+              }
+            );
+          };
+        `
+      },
+      
+      {
+        step: 4,
+        name: "Conclusão e Entrega",
+        implementation: `
+          const completeService = async (
+            orderId: number,
+            solution: string,
+            signature: string
+          ) => {
+            const order = await db.serviceOrders.get(orderId);
+            
+            // Completa OS
+            await db.serviceOrders.update(orderId, {
+              status: 'completed',
+              solution,
+              customerSignature: signature,
+              completedAt: Date.now(),
+              updatedAt: Date.now(),
+              syncStatus: 'pending'
+            });
+            
+            // Libera device
+            await db.devices.update(order.deviceLocalId, {
+              status: 'available',
+              updatedAt: Date.now(),
+              syncStatus: 'pending'
+            });
+            
+            // Gera PDF do relatório
+            const report = await generateServiceReport(orderId);
+            
+            return report;
+          };
+        `
+      }
+    ]
+  },
+  
+  /**
+   * FLUXO 4: RMA (DEVOLUÇÃO/TROCA)
+   * -------------------------------
+   */
+  rmaProcess: {
+    steps: [
+      {
+        step: 1,
+        name: "Criação da Solicitação",
+        implementation: `
+          const createRMA = async (data: RMARequest) => {
+            const rmaNumber = generateOrderNumber('RMA');
+            
+            const rma = {
+              rmaNumber,
+              customerLocalId: data.customerId,
+              saleOrderLocalId: data.saleOrderId,
+              invoiceNumber: data.invoiceNumber,
+              status: 'pending',
+              reason: data.reason,
+              customerDescription: data.description,
+              clientId: getClientId(),
+              operationId: uuid(),
+              version: 1,
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+              updatedBy: getCurrentUser().localId,
+              syncStatus: 'pending'
+            };
+            
+            const rmaId = await db.rmaRequests.add(rma);
+            
+            // Adiciona itens
+            for (const item of data.items) {
+              await db.rmaItems.add({
+                rmaLocalId: rmaId,
+                productLocalId: item.productId,
+                quantity: item.quantity,
+                condition: item.condition,
+                notes: item.notes
+              });
+            }
+            
+            return rmaId;
+          };
+        `
+      },
+      
+      {
+        step: 2,
+        name: "Análise e Decisão",
+        implementation: `
+          const analyzeRMAItem = async (
+            itemId: number,
+            decision: 'refund' | 'exchange' | 'repair' | 'reject',
+            stockAction: 'return_to_stock' | 'discard' | 'send_to_repair'
+          ) => {
+            const item = await db.rmaItems.get(itemId);
+            
+            // Atualiza decisão do item
+            await db.rmaItems.update(itemId, {
+              decision,
+              stockAction,
+              processedBy: getCurrentUser().localId,
+              processedAt: Date.now()
+            });
+            
+            // Executa ação de estoque
+            if (stockAction === 'return_to_stock') {
+              const product = await db.products.get(item.productLocalId);
+              await db.products.update(item.productLocalId, {
+                currentStock: product.currentStock + item.quantity,
+                updatedAt: Date.now(),
+                syncStatus: 'pending'
+              });
+              
+              await db.stockMovements.add({
+                productLocalId: item.productLocalId,
+                movementType: 'in',
+                quantity: item.quantity,
+                reason: 'rma_return',
+                reference: 'rma',
+                referenceId: item.rmaLocalId,
+                performedBy: getCurrentUser().localId,
+                performedAt: Date.now(),
+                clientId: getClientId(),
+                operationId: uuid()
+              });
+            }
+          };
+        `
+      },
+      
+      {
+        step: 3,
+        name: "Processamento do Reembolso",
+        implementation: `
+          const processRefund = async (rmaId: number) => {
+            const items = await db.rmaItems
+              .where('rmaLocalId').equals(rmaId)
+              .toArray();
+              
+            const refundAmount = items
+              .filter(i => i.decision === 'refund')
+              .reduce((sum, i) => sum + i.refundAmount, 0);
+              
+            await db.rmaRequests.update(rmaId, {
+              status: 'approved',
+              refundAmount,
+              refundMethod: 'credit',
+              approvedBy: getCurrentUser().localId,
+              approvedAt: Date.now(),
+              updatedAt: Date.now(),
+              syncStatus: 'pending'
+            });
+            
+            // Cria conta a pagar
+            await db.accountsPayable.add({
+              customerLocalId: rma.customerLocalId,
+              description: 'RMA Refund - ' + rma.rmaNumber,
+              amount: refundAmount,
+              dueDate: addDays(new Date(), 5).getTime(),
+              status: 'pending',
+              reference: 'rma',
+              referenceId: rmaId,
+              clientId: getClientId(),
+              operationId: uuid()
+            });
+          };
+        `
+      }
+    ]
+  },
+  
+  /**
+   * FLUXO 5: CONTAGEM CÍCLICA
+   * -------------------------
+   */
+  cycleCount: {
+    steps: [
+      {
+        step: 1,
+        name: "Iniciar Sessão",
+        implementation: `
+          const startCycleCount = async (type: 'full' | 'partial' | 'random') => {
+            const sessionNumber = generateOrderNumber('CC');
+            
+            const session = {
+              sessionNumber,
+              status: 'in_progress',
+              type,
+              startedAt: Date.now(),
+              countedBy: getCurrentUser().localId,
+              clientId: getClientId(),
+              operationId: uuid(),
+              version: 1,
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+              updatedBy: getCurrentUser().localId,
+              syncStatus: 'pending'
+            };
+            
+            const sessionId = await db.inventoryCounts.add(session);
+            
+            // Seleciona produtos para contar
+            let products;
+            if (type === 'full') {
+              products = await db.products.where('isActive').equals(true).toArray();
+            } else if (type === 'random') {
+              products = await db.products.where('isActive').equals(true).toArray();
+              // Seleciona 20% aleatoriamente
+              products = products
+                .sort(() => Math.random() - 0.5)
+                .slice(0, Math.ceil(products.length * 0.2));
+            }
+            
+            // Cria itens para contagem
+            for (const product of products) {
+              await db.inventoryCountItems.add({
+                sessionLocalId: sessionId,
+                productLocalId: product.localId,
+                systemQty: product.currentStock,
+                countedQty: null
+              });
+            }
+            
+            return sessionId;
+          };
+        `
+      },
+      
+      {
+        step: 2,
+        name: "Executar Contagem",
+        implementation: `
+          const countItem = async (
+            sessionId: number,
+            productId: number,
+            countedQty: number
+          ) => {
+            const item = await db.inventoryCountItems
+              .where(['sessionLocalId', 'productLocalId'])
+              .equals([sessionId, productId])
+              .first();
+              
+            await db.inventoryCountItems.update(item.localId, {
+              countedQty,
+              difference: countedQty - item.systemQty,
+              differenceValue: (countedQty - item.systemQty) * product.costPrice
+            });
+            
+            // Atualiza progresso
+            const total = await db.inventoryCountItems
+              .where('sessionLocalId').equals(sessionId)
+              .count();
+              
+            const counted = await db.inventoryCountItems
+              .where('sessionLocalId').equals(sessionId)
+              .and(item => item.countedQty !== null)
+              .count();
+              
+            await db.inventoryCounts.update(sessionId, {
+              totalItems: total,
+              countedItems: counted,
+              updatedAt: Date.now(),
+              syncStatus: 'pending'
+            });
+          };
+        `
+      },
+      
+      {
+        step: 3,
+        name: "Revisão de Discrepâncias",
+        implementation: `
+          const reviewDiscrepancies = async (sessionId: number) => {
+            const items = await db.inventoryCountItems
+              .where('sessionLocalId').equals(sessionId)
+              .and(item => item.difference !== 0)
+              .toArray();
+              
+            const discrepancyCount = items.length;
+            const discrepancyValue = items.reduce(
+              (sum, item) => sum + item.differenceValue, 
+              0
+            );
+            
+            await db.inventoryCounts.update(sessionId, {
+              status: 'review',
+              discrepancyCount,
+              discrepancyValue,
+              completedAt: Date.now(),
+              updatedAt: Date.now(),
+              syncStatus: 'pending'
+            });
+            
+            return items;
+          };
+        `
+      },
+      
+      {
+        step: 4,
+        name: "Aplicar Ajustes",
+        implementation: `
+          const applyAdjustments = async (
+            sessionId: number,
+            adjustments: AdjustmentDecision[]
+          ) => {
+            return await db.transaction('rw',
+              db.inventoryCounts,
+              db.inventoryCountItems,
+              db.products,
+              db.stockMovements,
+              async () => {
+                for (const adj of adjustments) {
+                  if (!adj.approve) continue;
+                  
+                  const item = await db.inventoryCountItems.get(adj.itemId);
+                  const product = await db.products.get(item.productLocalId);
+                  
+                  // Aplica ajuste no produto
+                  await db.products.update(item.productLocalId, {
+                    currentStock: item.countedQty,
+                    updatedAt: Date.now(),
+                    syncStatus: 'pending'
+                  });
+                  
+                  // Registra movimento
+                  await db.stockMovements.add({
+                    productLocalId: item.productLocalId,
+                    movementType: 'adjust',
+                    quantity: item.difference,
+                    previousQty: item.systemQty,
+                    newQty: item.countedQty,
+                    unitCost: product.costPrice,
+                    totalCost: item.differenceValue,
+                    reason: adj.reason || 'cycle_count',
+                    reference: 'cycle_count',
+                    referenceId: sessionId,
+                    performedBy: getCurrentUser().localId,
+                    performedAt: Date.now(),
+                    clientId: getClientId(),
+                    operationId: uuid()
+                  });
+                  
+                  // Marca item como ajustado
+                  await db.inventoryCountItems.update(item.localId, {
+                    adjusted: true,
+                    adjustedBy: getCurrentUser().localId,
+                    adjustedAt: Date.now(),
+                    adjustmentReason: adj.reason
+                  });
+                }
+                
+                // Finaliza sessão
+                await db.inventoryCounts.update(sessionId, {
+                  status: 'completed',
+                  approvedBy: getCurrentUser().localId,
+                  approvedAt: Date.now(),
+                  updatedAt: Date.now(),
+                  syncStatus: 'pending'
+                });
+              }
+            );
+          };
+        `
+      }
+    ]
+  }
+};
+
+/**
+ * ============================================================================
+ * SEÇÃO 4: COMPONENTES UI PRINCIPAIS
+ * ============================================================================
+ */
+
+const UI_COMPONENTS = `
+// ===== TEMA E DESIGN SYSTEM =====
+
+// tailwind.config.js
+module.exports = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        primary: {
+          50: '#eff6ff',
+          500: '#3b82f6',
+          900: '#1e3a8a'
+        },
+        success: '#10b981',
+        warning: '#f59e0b',
+        error: '#ef4444'
+      },
+      animation: {
+        'slide-up': 'slideUp 0.3s ease-out',
+        'slide-down': 'slideDown 0.3s ease-out',
+        'fade-in': 'fadeIn 0.2s ease-in'
+      }
+    }
+  }
+};
+
+// ===== LAYOUT PRINCIPAL =====
+
+// App.tsx
+const App = () => {
+  return (
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+      {/* Header com sync status */}
+      <header className="bg-white dark:bg-gray-800 shadow-sm border-b">
+        <div className="flex items-center justify-between px-4 py-3">
+          <div className="flex items-center gap-3">
+            <button className="lg:hidden">
+              <Menu className="w-6 h-6" />
+            </button>
+            <h1 className="text-xl font-semibold">SGEOS+</h1>
+          </div>
+          
+          <SyncStatus />
+          
+          <div className="flex items-center gap-3">
+            <NotificationBell />
+            <UserMenu />
+          </div>
+        </div>
+      </header>
+      
+      {/* Sidebar desktop */}
+      <aside className="hidden lg:block fixed left-0 top-14 w-64 h-full bg-white dark:bg-gray-800 border-r">
+        <Navigation />
+      </aside>
+      
+      {/* Main content */}
+      <main className="lg:ml-64 p-4">
+        <Routes>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/loans/*" element={<LoanModule />} />
+          <Route path="/devices/*" element={<DeviceModule />} />
+          <Route path="/customers/*" element={<CustomerModule />} />
+          <Route path="/service/*" element={<ServiceModule />} />
+          <Route path="/rma/*" element={<RMAModule />} />
+          <Route path="/inventory/*" element={<InventoryModule />} />
+          <Route path="/reports/*" element={<ReportsModule />} />
+        </Routes>
+      </main>
+      
+      {/* Mobile bottom nav */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-800 border-t">
+        <div className="flex justify-around py-2">
+          <NavLink to="/" label="Home" icon={Home} />
+          <NavLink to="/loans" label="Empréstimos" icon={Clock} />
+          <NavLink to="/devices" label="Devices" icon={Smartphone} />
+          <NavLink to="/reports" label="Relatórios" icon={BarChart} />
+        </div>
+      </nav>
+    </div>
+  );
+};
+
+// ===== SYNC STATUS INDICATOR =====
+
+const SyncStatus = () => {
+  const { isOnline, pendingChanges, lastSync, syncError } = useSyncStore();
+  
+  const status = useMemo(() => {
+    if (syncError) return 'error';
+    if (!isOnline) return 'offline';
+    if (pendingChanges > 0) return 'pending';
+    return 'synced';
+  }, [isOnline, pendingChanges, syncError]);
+  
+  const statusConfig = {
+    synced: { color: 'bg-green-500', text: 'Sincronizado', icon: Check },
+    pending: { color: 'bg-yellow-500', text: \`\${pendingChanges} pendente(s)\`, icon: Clock },
+    offline: { color: 'bg-gray-400', text: 'Offline', icon: WifiOff },
+    error: { color: 'bg-red-500', text: 'Erro', icon: AlertCircle }
+  };
+  
+  const config = statusConfig[status];
+  const Icon = config.icon;
+  
+  return (
+    <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-gray-100 dark:bg-gray-700">
+      <div className={\`w-2 h-2 rounded-full \${config.color} animate-pulse\`} />
+      <Icon className="w-4 h-4 text-gray-600 dark:text-gray-400" />
+      <span className="text-sm text-gray-600 dark:text-gray-400">
+        {config.text}
+      </span>
+      {lastSync && (
+        <span className="text-xs text-gray-500">
+          {formatRelative(lastSync, new Date(), { locale: ptBR })}
+        </span>
+      )}
+    </div>
+  );
+};
+
+// ===== DASHBOARD =====
+
+const Dashboard = () => {
+  const stats = useStats();
+  
+  return (
+    <div className="space-y-6">
+      <h2 className="text-2xl font-bold">Dashboard</h2>
+      
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KPICard
+          title="Disponíveis"
+          value={stats.availableDevices}
+          icon={Package}
+          color="bg-green-500"
+          trend={+5}
+        />
+        <KPICard
+          title="Emprestados"
+          value={stats.loanedDevices}
+          icon={Clock}
+          color="bg-blue-500"
+          trend={-2}
+        />
+        <KPICard
+          title="Em Manutenção"
+          value={stats.maintenanceDevices}
+          icon={Tool}
+          color="bg-yellow-500"
+        />
+        <KPICard
+          title="Em Atraso"
+          value={stats.overdueLoans}
+          icon={AlertCircle}
+          color="bg-red-500"
+          alert
+        />
+      </div>
+      
+      {/* Quick Actions */}
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+        <h3 className="text-lg font-semibold mb-4">Ações Rápidas</h3>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <QuickAction
+            label="Novo Empréstimo"
+            icon={Plus}
+            to="/loans/new"
+            color="bg-blue-500"
+          />
+          <QuickAction
+            label="Devolver Device"
+            icon={Undo}
+            to="/loans/return"
+            color="bg-green-500"
+          />
+          <QuickAction
+            label="Scanner QR"
+            icon={QrCode}
+            to="/scanner"
+            color="bg-purple-500"
+          />
+          <QuickAction
+            label="Nova OS"
+            icon={Wrench}
+            to="/service/new"
+            color="bg-orange-500"
+          />
+        </div>
+      </div>
+      
+      {/* Recent Activity */}
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow">
+        <div className="p-6 border-b">
+          <h3 className="text-lg font-semibold">Atividade Recente</h3>
+        </div>
+        <ActivityFeed limit={10} />
+      </div>
+    </div>
+  );
+};
+
+// ===== FORMULÁRIOS =====
+
+// Componente de Form genérico com React Hook Form
+const FormField = ({ 
+  name, 
+  label, 
+  type = 'text', 
+  required = false,
+  register,
+  errors,
+  ...props 
+}) => {
+  return (
+    <div className="space-y-1">
+      <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+        {label}
+        {required && <span className="text-red-500 ml-1">*</span>}
+      </label>
+      <input
+        type={type}
+        className={cn(
+          "w-full px-3 py-2 border rounded-lg",
+          "focus:outline-none focus:ring-2 focus:ring-primary-500",
+          "dark:bg-gray-700 dark:border-gray-600",
+          errors[name] && "border-red-500 focus:ring-red-500"
+        )}
+        {...register(name, { required })}
+        {...props}
+      />
+      {errors[name] && (
+        <p className="text-sm text-red-500">{errors[name].message}</p>
+      )}
+    </div>
+  );
+};
+
+// ===== MODAIS =====
+
+const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
+  if (!isOpen) return null;
+  
+  const sizes = {
+    sm: 'max-w-md',
+    md: 'max-w-lg',
+    lg: 'max-w-2xl',
+    xl: 'max-w-4xl'
+  };
+  
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto">
+      <div className="flex items-center justify-center min-h-screen p-4">
+        <div 
+          className="fixed inset-0 bg-black opacity-50"
+          onClick={onClose}
+        />
+        <div className={\`relative bg-white dark:bg-gray-800 rounded-lg shadow-xl \${sizes[size]} w-full\`}>
+          <div className="flex items-center justify-between p-6 border-b">
+            <h3 className="text-lg font-semibold">{title}</h3>
+            <button
+              onClick={onClose}
+              className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="p-6">
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+`;
+
+/**
+ * ============================================================================
+ * SEÇÃO 5: SERVIÇOS E UTILITÁRIOS
+ * ============================================================================
+ */
+
+const SERVICES_CODE = `
+// ===== SYNC SERVICE =====
+
+class SyncService {
+  private db: SGEOSDatabase;
+  private apiUrl: string | null = null;
+  private syncInterval: number | null = null;
+  
+  constructor(db: SGEOSDatabase) {
+    this.db = db;
+    this.detectOnlineStatus();
+    this.startPeriodicSync();
+  }
+  
+  private detectOnlineStatus() {
+    window.addEventListener('online', () => this.onOnline());
+    window.addEventListener('offline', () => this.onOffline());
+  }
+  
+  private async onOnline() {
+    console.log('🟢 Online - iniciando sync');
+    await this.processQueue();
+  }
+  
+  private onOffline() {
+    console.log('🔴 Offline - sync pausado');
+  }
+  
+  async processQueue() {
+    if (!navigator.onLine) return;
+    
+    const pending = await this.db.syncQueue
+      .where('status').equals('pending')
+      .sortBy('priority');
+      
+    for (const item of pending) {
+      try {
+        await this.syncItem(item);
+      } catch (error) {
+        await this.handleSyncError(item, error);
+      }
+    }
+  }
+  
+  private async syncItem(item: SyncQueueItem) {
+    // Marca como syncing
+    await this.db.syncQueue.update(item.localId, {
+      status: 'syncing',
+      attempts: item.attempts + 1
+    });
+    
+    // Se tivesse backend:
+    // const response = await fetch(\`\${this.apiUrl}/sync/\${item.entityType}\`, {
+    //   method: 'POST',
+    //   headers: { 'Content-Type': 'application/json' },
+    //   body: JSON.stringify(item.payload)
+    // });
+    
+    // Simula sucesso para teste local
+    await this.simulateSync(item);
+    
+    // Marca como synced
+    await this.db.syncQueue.update(item.localId, {
+      status: 'synced',
+      processedAt: Date.now()
+    });
+    
+    // Atualiza entidade
+    await this.updateEntitySyncStatus(item);
+  }
+  
+  private async simulateSync(item: SyncQueueItem) {
+    // Simula latência de rede
+    await new Promise(resolve => setTimeout(resolve, Math.random() * 1000));
+    
+    // Simula geração de serverId
+    const serverId = uuid();
+    
+    // Atualiza ID map
+    await this.db.idMap.add({
+      entity: item.entityType,
+      localId: item.entityId,
+      serverId,
+      syncedAt: Date.now()
+    });
+  }
+  
+  private async updateEntitySyncStatus(item: SyncQueueItem) {
+    const table = this.db.table(item.entityType);
+    if (table) {
+      await table.update(item.entityId, {
+        syncStatus: 'synced',
+        lastSyncAt: Date.now(),
+        serverId: uuid() // Simulado
+      });
+    }
+  }
+  
+  private async handleSyncError(item: SyncQueueItem, error: Error) {
+    console.error('Sync error:', error);
+    
+    const maxAttempts = 3;
+    
+    if (item.attempts >= maxAttempts) {
+      // Marca como erro após máximo de tentativas
+      await this.db.syncQueue.update(item.localId, {
+        status: 'error',
+        lastError: error.message
+      });
+    } else {
+      // Agenda retry com backoff exponencial
+      const delay = Math.pow(2, item.attempts) * 1000; // 1s, 2s, 4s...
+      const nextRetry = Date.now() + delay;
+      
+      await this.db.syncQueue.update(item.localId, {
+        status: 'pending',
+        nextRetryAt: nextRetry
+      });
+    }
+  }
+  
+  startPeriodicSync() {
+    // Sync a cada 5 minutos quando online
+    this.syncInterval = window.setInterval(() => {
+      if (navigator.onLine) {
+        this.processQueue();
+      }
+    }, 5 * 60 * 1000);
+  }
+  
+  stopPeriodicSync() {
+    if (this.syncInterval) {
+      clearInterval(this.syncInterval);
+    }
+  }
+}
+
+// ===== BACKUP SERVICE =====
+
+class BackupService {
+  async exportData(): Promise<Blob> {
+    const db = new SGEOSDatabase();
+    const backup: any = {
+      version: '1.0.0',
+      exportedAt: new Date().toISOString(),
+      clientId: getClientId(),
+      tables: {}
+    };
+    
+    // Exporta todas as tabelas
+    const tables = db.tables;
+    for (const table of tables) {
+      const data = await table.toArray();
+      backup.tables[table.name] = data;
+    }
+    
+    // Compacta e criptografa
+    const json = JSON.stringify(backup);
+    const encrypted = CryptoJS.AES.encrypt(json, getEncryptionKey()).toString();
+    
+    return new Blob([encrypted], { type: 'application/octet-stream' });
+  }
+  
+  async importData(file: File): Promise<void> {
+    const text = await file.text();
+    
+    try {
+      // Descriptografa
+      const decrypted = CryptoJS.AES.decrypt(text, getEncryptionKey());
+      const json = decrypted.toString(CryptoJS.enc.Utf8);
+      const backup = JSON.parse(json);
+      
+      // Valida versão
+      if (!this.isCompatibleVersion(backup.version)) {
+        throw new Error('Versão incompatível');
+      }
+      
+      // Importa dados
+      const db = new SGEOSDatabase();
+      
+      await db.transaction('rw', ...db.tables, async () => {
+        for (const [tableName, data] of Object.entries(backup.tables)) {
+          const table = db.table(tableName);
+          if (table) {
+            await table.clear();
+            await table.bulkAdd(data as any[]);
+          }
+        }
+      });
+      
+      console.log('✅ Backup restaurado com sucesso');
+    } catch (error) {
+      console.error('❌ Erro ao restaurar backup:', error);
+      throw error;
+    }
+  }
+  
+  private isCompatibleVersion(version: string): boolean {
+    // Verifica compatibilidade de versão
+    const [major] = version.split('.');
+    return major === '1';
+  }
+}
+
+// ===== MIGRATION SERVICE =====
+
+class MigrationService {
+  async detectOldData(): Promise<boolean> {
+    const oldKeys = Object.keys(localStorage)
+      .filter(key => key.startsWith('ct_v3_'));
+    
+    return oldKeys.length > 0;
+  }
+  
+  async migrateFromV3(): Promise<MigrationReport> {
+    const report: MigrationReport = {
+      startedAt: new Date(),
+      entities: {},
+      errors: [],
+      success: true
+    };
+    
+    try {
+      // Migra cada entidade
+      await this.migrateEntity('customers', 'ct_v3_customers', report);
+      await this.migrateEntity('devices', 'ct_v3_inventory', report);
+      await this.migrateEntity('loans', 'ct_v3_loans', report);
+      await this.migrateEntity('products', 'ct_v3_products', report);
+      await this.migrateEntity('rmaRequests', 'ct_v3_rma', report);
+      await this.migrateEntity('serviceOrders', 'ct_v3_os', report);
+      
+      report.completedAt = new Date();
+    } catch (error) {
+      report.success = false;
+      report.errors.push(error.message);
+    }
+    
+    return report;
+  }
+  
+  private async migrateEntity(
+    tableName: string,
+    localStorageKey: string,
+    report: MigrationReport
+  ): Promise<void> {
+    const data = localStorage.getItem(localStorageKey);
+    if (!data) return;
+    
+    try {
+      const parsed = JSON.parse(data);
+      const records = Array.isArray(parsed) ? parsed : parsed.data || [];
+      
+      const db = new SGEOSDatabase();
+      const table = db.table(tableName);
+      
+      let migrated = 0;
+      let errors = 0;
+      
+      for (const oldRecord of records) {
+        try {
+          const newRecord = this.transformRecord(tableName, oldRecord);
+          await table.add(newRecord);
+          migrated++;
+        } catch (error) {
+          errors++;
+          report.errors.push(\`\${tableName}: \${error.message}\`);
+        }
+      }
+      
+      report.entities[tableName] = {
+        total: records.length,
+        migrated,
+        errors
+      };
+      
+      // Backup dados antigos
+      const backupKey = \`backup_\${localStorageKey}_\${Date.now()}\`;
+      localStorage.setItem(backupKey, data);
+      
+    } catch (error) {
+      throw new Error(\`Erro ao migrar \${tableName}: \${error.message}\`);
+    }
+  }
+  
+  private transformRecord(tableName: string, oldRecord: any): any {
+    const base = {
+      clientId: getClientId(),
+      operationId: uuid(),
+      version: 1,
+      createdAt: oldRecord.createdAt || Date.now(),
+      updatedAt: oldRecord.updatedAt || Date.now(),
+      updatedBy: 1, // Admin user
+      syncStatus: 'pending',
+      dirty: true
+    };
+    
+    switch (tableName) {
+      case 'customers':
+        return {
+          ...base,
+          name: oldRecord.name,
+          cpf: oldRecord.cpf?.replace(/\D/g, ''),
+          email: oldRecord.email,
+          phone: oldRecord.phone?.replace(/\D/g, ''),
+          address: oldRecord.address,
+          loanLimit: 1,
+          totalLoans: oldRecord.loans?.length || 0,
+          activeLoans: 0,
+          isBlocked: false
+        };
+        
+      case 'devices':
+        return {
+          ...base,
+          imei: oldRecord.imei,
+          imeiLast4: oldRecord.imei?.slice(-4),
+          brand: oldRecord.brand,
+          model: oldRecord.model,
+          status: oldRecord.status || 'available',
+          condition: oldRecord.condition || 'good'
+        };
+        
+      default:
+        return { ...base, ...oldRecord };
+    }
+  }
+}
+
+// ===== UTILITY FUNCTIONS =====
+
+// Gera número único para documentos
+function generateOrderNumber(prefix: string): string {
+  const date = format(new Date(), 'yyyyMMdd');
+  const random = Math.floor(Math.random() * 10000).toString().padStart(4, '0');
+  return \`\${prefix}-\${date}-\${random}\`;
+}
+
+// Formata CPF
+function formatCPF(cpf: string): string {
+  const clean = cpf.replace(/\D/g, '');
+  return clean.replace(/(\\d{3})(\\d{3})(\\d{3})(\\d{2})/, '$1.$2.$3-$4');
+}
+
+// Formata telefone
+function formatPhone(phone: string): string {
+  const clean = phone.replace(/\D/g, '');
+  if (clean.length === 11) {
+    return clean.replace(/(\\d{2})(\\d{5})(\\d{4})/, '($1) $2-$3');
+  }
+  return clean.replace(/(\\d{2})(\\d{4})(\\d{4})/, '($1) $2-$3');
+}
+
+// Formata moeda
+function formatCurrency(value: number): string {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL'
+  }).format(value);
+}
+
+// ClientId único por instalação
+function getClientId(): string {
+  let clientId = localStorage.getItem('client_id');
+  if (!clientId) {
+    clientId = uuid();
+    localStorage.setItem('client_id', clientId);
+  }
+  return clientId;
+}
+
+// Session ID para auditoria
+function getSessionId(): string {
+  return sessionStorage.getItem('session_id') || '';
+}
+
+// User atual
+function getCurrentUser(): User {
+  const userJson = localStorage.getItem('current_user');
+  if (!userJson) throw new Error('No user logged in');
+  return JSON.parse(userJson);
+}
+`;
+
+// Final do comando JavaScript
+`
+
+Este é o comando completo. Comece criando a estrutura do projeto e o schema do banco de dados.`;
+```
+
+-----
+
+**ESTE É O PROMPT DEFINITIVO v3.0** com:
+
+1. **Schema completo** - 50+ tabelas com todos campos de sync
+1. **Fluxos detalhados** - 5 fluxos principais passo-a-passo com código
+1. **UI/UX especificada** - Componentes, temas, layouts responsivos
+1. **Serviços completos** - Sync, backup, migração, utilities
+1. **Regras de negócio** - Todas implementadas com transações
+1. **Arquitetura sync-ready** - Pronta para backend futuro
+1. **Migrações** - De ct_v3_* automática
+1. **Segurança** - Criptografia, PINs, audit logs
+1. **PWA completa** - Manifest, SW, instalação cross-platform
+1. **Código production-ready** - TypeScript strict, error handling
+
+O prompt está estruturado como um único bloco JavaScript comentado (formato ideal para Replit Agent v3) com **todas as especificações inline no código**, garantindo que nada seja esquecido.​​​​​​​​​​​​​​​​

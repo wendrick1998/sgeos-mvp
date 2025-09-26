@@ -1,0 +1,560 @@
+## **PROMPT DEFINITIVO SGEOS+ - ENGENHARIA SÊNIOR COMPLETA**
+
+```markdown
+# 🏗️ CONSTRUÇÃO DO SGEOS+ ERP LOCAL-FIRST - ESPECIFICAÇÃO COMPLETA
+
+## CONTEXTO EMPRESARIAL E TÉCNICO
+
+### Empresa & Problema Real
+- **Cliente**: Outlet Store Plus - Blumenau/SC (loja física de dispositivos móveis)
+- **Dor Principal**: Perdas recorrentes de dispositivos em empréstimos sem controle sistemático
+- **Evolução**: Sistema iniciou como controle de cofre → evoluiu para ERP completo
+- **Operação Atual**: 4 níveis hierárquicos, ~50 dispositivos/mês em movimento
+- **Criticidade**: Sistema DEVE funcionar sem internet (quedas frequentes na região)
+
+### Decisão Arquitetural Fundamental
+**LOCAL-FIRST com SYNC-READY**: Aplicação 100% funcional offline, preparada desde o dia 1 para sincronização futura com backend (PRD 2.0), sem necessidade de reescrita.
+
+## COMANDO COMPLETO PARA REPLIT AGENT V3
+
+```javascript
+/**
+ * INSTRUÇÕES EXATAS - COPIE E COLE NO REPLIT
+ * 
+ * Create a LOCAL-FIRST ERP system called "SGEOS+ Cofre Tracker" for Outlet Store Plus.
+ * 
+ * BUSINESS CONTEXT:
+ * - Physical mobile device store in Blumenau, Brazil
+ * - Problem: Lost devices from uncontrolled loans (95% loss rate)
+ * - Solution: Complete tracking system that evolved from safe control to full ERP
+ * - Critical: MUST work 100% offline (frequent internet outages)
+ * 
+ * TECHNICAL ARCHITECTURE:
+ * 1. React 18.3.1 + TypeScript 5.6 (strict mode enabled)
+ * 2. Vite 5.4.20 + vite-plugin-pwa (PWA with offline-first)
+ * 3. IndexedDB via Dexie.js 4.0 (local database)
+ * 4. Tailwind CSS 3.4 + Shadcn UI (professional interface)
+ * 5. Zustand 4.5 (global state management)
+ * 6. React Router v6.22 (navigation with unified guards)
+ * 7. React Hook Form 7.51 + Zod 3.23 (forms and validation)
+ * 8. Supporting libraries:
+ *    - jsPDF 2.5 + html2canvas 1.4 (PDF generation)
+ *    - PapaParse 5.4 (CSV import/export)
+ *    - html5-qrcode 2.3 (QR code scanning)
+ *    - date-fns 3.6 (date manipulation)
+ *    - uuid 9.0 (ID generation)
+ *    - crypto-js 4.2 (local encryption)
+ * 
+ * DATABASE SCHEMA WITH SYNC METADATA:
+ * Every syncable entity MUST have these fields:
+ * - localId: auto-increment primary key
+ * - clientId: UUID of this device/installation
+ * - serverId: UUID from server (null until synced)
+ * - opId: Operation UUID for idempotency
+ * - updatedAt: timestamp in milliseconds
+ * - updatedBy: user who made the change
+ * - dirty: boolean (true = pending sync)
+ * - lastSync: timestamp of last successful sync
+ * - deleted: boolean (soft delete/tombstone)
+ * 
+ * CORE ENTITIES TO CREATE:
+ * 
+ * 1. DEVICES TABLE:
+ * - localId, clientId, serverId, opId
+ * - imei (unique, 15 chars)
+ * - imeiSuffix (last 4 digits for quick search)
+ * - brand, model, color, storage, condition
+ * - status: 'available'|'loaned'|'maintenance'|'sold'|'lost'
+ * - batteryHealth: 0-100
+ * - notes, purchaseDate, purchasePrice
+ * - updatedAt, updatedBy, dirty, lastSync, deleted
+ * 
+ * 2. CUSTOMERS TABLE:
+ * - localId, clientId, serverId, opId
+ * - name, cpf (encrypted), email, phone (encrypted)
+ * - address, loanLimit (default: 1)
+ * - creditScore, notes, isBlocked
+ * - updatedAt, updatedBy, dirty, lastSync, deleted
+ * 
+ * 3. LOANS TABLE:
+ * - localId, clientId, serverId, opId
+ * - deviceLocalId (FK), customerLocalId (FK)
+ * - status: 'active'|'returned'|'overdue'|'lost'
+ * - loanDate, expectedReturn, actualReturn
+ * - loanedBy (user), returnedBy (user)
+ * - notes, contractPdfBlob
+ * - updatedAt, updatedBy, dirty, lastSync, deleted
+ * 
+ * 4. STOCK_MOVEMENTS TABLE:
+ * - localId, clientId, serverId, opId
+ * - entityType: 'device'|'product'
+ * - entityLocalId (FK to device or product)
+ * - movementType: 'in'|'out'|'adjust'|'transfer'
+ * - quantity, previousQty, newQty
+ * - reason, reference (loan/rma/os/sale)
+ * - cost, location
+ * - updatedAt, updatedBy, dirty, lastSync
+ * 
+ * 5. SERVICE_ORDERS TABLE:
+ * - localId, clientId, serverId, opId
+ * - orderNumber (unique, format: OS-YYYYMMDD-XXXX)
+ * - deviceLocalId (FK), customerLocalId (FK)
+ * - status: 'open'|'in_progress'|'waiting_parts'|'completed'|'cancelled'
+ * - problem, diagnosis, solution
+ * - estimatedCost, finalCost
+ * - technicianId, priority
+ * - createdAt, startedAt, completedAt
+ * - updatedAt, updatedBy, dirty, lastSync, deleted
+ * 
+ * 6. SERVICE_ORDER_PARTS TABLE:
+ * - localId, serviceOrderLocalId (FK)
+ * - partLocalId (FK to products)
+ * - quantity, unitCost, status
+ * - installedAt, installedBy
+ * 
+ * 7. RMA_REQUESTS TABLE:
+ * - localId, clientId, serverId, opId
+ * - rmaNumber (unique, format: RMA-YYYYMMDD-XXXX)
+ * - customerLocalId (FK)
+ * - status: 'pending'|'approved'|'rejected'|'completed'
+ * - reason, customerNotes, internalNotes
+ * - createdAt, approvedAt, completedAt
+ * - updatedAt, updatedBy, dirty, lastSync, deleted
+ * 
+ * 8. RMA_ITEMS TABLE:
+ * - localId, rmaLocalId (FK)
+ * - productLocalId (FK)
+ * - quantity, condition
+ * - decision: 'refund'|'exchange'|'repair'|'reject'
+ * - stockAction: 'return_to_stock'|'discard'|'send_to_repair'
+ * - refundAmount, notes
+ * 
+ * 9. PRODUCTS TABLE:
+ * - localId, clientId, serverId, opId
+ * - sku (unique), name, description
+ * - category, subcategory, brand
+ * - unit, barcode, weight, dimensions
+ * - minStock, maxStock, currentStock
+ * - costPrice, salePrice, marginPercent
+ * - isActive, isService, requiresSerial
+ * - updatedAt, updatedBy, dirty, lastSync, deleted
+ * 
+ * 10. SUPPLIERS TABLE:
+ * - localId, clientId, serverId, opId
+ * - name, cnpj (unique), ie, im
+ * - email, phone, website
+ * - address, city, state, zip
+ * - paymentTerms, deliveryTime
+ * - contactPerson, notes
+ * - updatedAt, updatedBy, dirty, lastSync, deleted
+ * 
+ * 11. PURCHASE_ORDERS TABLE:
+ * - localId, clientId, serverId, opId
+ * - orderNumber (unique), supplierLocalId (FK)
+ * - status: 'draft'|'sent'|'confirmed'|'received'|'cancelled'
+ * - orderDate, expectedDate, receivedDate
+ * - totalAmount, discountAmount, freightAmount
+ * - paymentCondition, notes
+ * - updatedAt, updatedBy, dirty, lastSync, deleted
+ * 
+ * 12. CUSTOMER_GROUPS TABLE:
+ * - localId, name, description
+ * - discountPercent, paymentTerms
+ * - minOrderValue, creditLimit
+ * 
+ * 13. PRICING_LISTS TABLE:
+ * - localId, clientId, serverId, opId
+ * - name, groupLocalId (FK)
+ * - validFrom, validUntil
+ * - isActive, priority
+ * 
+ * 14. PRICING_ITEMS TABLE:
+ * - localId, listLocalId (FK), productLocalId (FK)
+ * - basePrice, discountPercent, finalPrice
+ * - minQuantity, maxQuantity
+ * 
+ * 15. B2B_QUOTES TABLE:
+ * - localId, clientId, serverId, opId
+ * - quoteNumber, customerLocalId (FK)
+ * - groupLocalId (FK), status
+ * - validUntil, totalAmount, discountAmount
+ * - pdfBlob, notes
+ * - updatedAt, updatedBy, dirty, lastSync
+ * 
+ * 16. PAYMENT_METHODS TABLE:
+ * - localId, name, type
+ * - maxInstallments, interestRate
+ * - minAmount, maxAmount, isActive
+ * 
+ * 17. CYCLE_COUNT_SESSIONS TABLE:
+ * - localId, clientId, serverId, opId
+ * - sessionNumber, status, type
+ * - startedAt, completedAt, approvedAt
+ * - countedBy, approvedBy
+ * 
+ * 18. CYCLE_COUNT_ITEMS TABLE:
+ * - localId, sessionLocalId (FK)
+ * - productLocalId (FK)
+ * - systemQty, countedQty, difference
+ * - adjustmentReason, notes
+ * 
+ * 19. USERS TABLE:
+ * - localId, email (unique), name
+ * - pinHash (bcrypt), role
+ * - permissions (JSON array)
+ * - isActive, mustChangePin
+ * - lastLogin, createdAt
+ * 
+ * 20. AUDIT_LOGS TABLE:
+ * - localId, userId, entityType, entityId
+ * - action, oldValue, newValue
+ * - ipAddress, userAgent, timestamp
+ * 
+ * 21. SYNC_QUEUE TABLE:
+ * - id, opId, entity, action
+ * - payload, attempts, maxAttempts
+ * - lastAttempt, nextAttempt
+ * - error, status
+ * 
+ * 22. ID_MAP TABLE:
+ * - entity, localId, serverId
+ * - createdAt, syncedAt
+ * 
+ * BUSINESS RULES TO IMPLEMENT:
+ * 
+ * 1. LOAN INVARIANTS:
+ * - One device can only have ONE active loan
+ * - Creating loan sets device.status = 'loaned'
+ * - Returning loan sets device.status = 'available'
+ * - Lost loan sets device.status = 'lost'
+ * - All status changes create audit log entries
+ * 
+ * 2. STOCK RULES:
+ * - Never edit stock directly, only via movements
+ * - Current stock = SUM(movements) grouped by product
+ * - Negative stock allowed but triggers warning
+ * - Every movement requires reason and reference
+ * 
+ * 3. SERVICE ORDER RULES:
+ * - Parts installation creates stock movement
+ * - Status transitions are logged with timestamp
+ * - Cannot complete without customer signature
+ * 
+ * 4. RMA RULES:
+ * - Item decisions affect stock automatically
+ * - Refunds require manager approval
+ * - Each item can have different decision
+ * 
+ * 5. CONFLICT RESOLUTION (for sync):
+ * - Metadata: Last Write Wins (LWW) based on updatedAt
+ * - Stock: Event sourcing (all movements preserved)
+ * - Deletes: Tombstone pattern (soft delete)
+ * - References: Resolve via ID_MAP table
+ * 
+ * USER INTERFACE REQUIREMENTS:
+ * 
+ * 1. LOGIN SCREEN:
+ * - Email + PIN login (4-6 digits)
+ * - "Remember me" with encrypted localStorage
+ * - Offline indicator in corner
+ * 
+ * 2. MAIN DASHBOARD:
+ * - Cards: Available devices, Active loans, Overdue, In maintenance
+ * - Quick actions: New loan, Return device, Search
+ * - Recent activity feed
+ * - Sync status indicator (green=synced, yellow=pending, red=error)
+ * 
+ * 3. DEVICE MANAGEMENT:
+ * - List with filters (status, brand, model)
+ * - Quick search by IMEI suffix (last 4 digits)
+ * - QR code scanner button
+ * - Bulk import from CSV
+ * 
+ * 4. LOAN FLOW:
+ * - Step 1: Select/scan device
+ * - Step 2: Select/create customer
+ * - Step 3: Set return date
+ * - Step 4: Generate contract PDF
+ * - Step 5: Confirm and print
+ * 
+ * 5. SERVICE ORDER FLOW:
+ * - Create from device or customer
+ * - Add diagnosis and parts
+ * - Track status changes
+ * - Generate service report PDF
+ * 
+ * 6. RMA FLOW:
+ * - Create request with items
+ * - Individual item decisions
+ * - Automatic stock adjustments
+ * - Customer notification template
+ * 
+ * 7. INVENTORY COUNT:
+ * - Create session
+ * - Count items (manual or scan)
+ * - Review differences
+ * - Approve adjustments
+ * - Generate report
+ * 
+ * 8. B2B CATALOG:
+ * - Public product list
+ * - Group-based pricing
+ * - Quote builder
+ * - PDF generation
+ * - WhatsApp share link
+ * 
+ * 9. REPORTS:
+ * - Loan history
+ * - Stock movements
+ * - Service order summary
+ * - RMA analytics
+ * - Export all to CSV
+ * 
+ * 10. SETTINGS:
+ * - Company info
+ * - User management
+ * - Backup/restore
+ * - Clear cache
+ * - About/version
+ * 
+ * PWA CONFIGURATION:
+ * 
+ * 1. MANIFEST:
+ * - name: "SGEOS+ Cofre Tracker"
+ * - short_name: "SGEOS+"
+ * - start_url: "/"
+ * - display: "standalone"
+ * - theme_color: "#1e40af"
+ * - background_color: "#ffffff"
+ * - icons: 192x192, 512x512 (maskable)
+ * 
+ * 2. SERVICE WORKER:
+ * - Cache all static assets
+ * - Cache-first strategy for assets
+ * - Network-first for API calls
+ * - Offline page fallback
+ * - Skip waiting on update
+ * 
+ * 3. INSTALL PROMPT:
+ * - Detect iOS: Show Safari instructions
+ * - Android/Desktop: Use beforeinstallprompt
+ * - Show benefits before prompting
+ * 
+ * SECURITY & ENCRYPTION:
+ * 
+ * 1. LOCAL ENCRYPTION:
+ * - Use Web Crypto API
+ * - AES-GCM for sensitive fields (CPF, phone)
+ * - Key derived from PIN + device salt
+ * - Salt stored in localStorage
+ * 
+ * 2. PIN SECURITY:
+ * - Bcrypt hash with salt
+ * - 3 failed attempts = 5 min lockout
+ * - 5 failed attempts = 30 min lockout
+ * 
+ * 3. DATA BACKUP:
+ * - Export encrypted JSON
+ * - Include schema version
+ * - Compress with gzip
+ * 
+ * MIGRATION FROM ct_v3_*:
+ * 
+ * 1. DETECTION:
+ * - Check for ct_v3_* keys in localStorage
+ * - Show migration wizard if found
+ * 
+ * 2. MAPPING:
+ * - ct_v3_customers → customers table
+ * - ct_v3_inventory → devices table
+ * - ct_v3_loans → loans table
+ * - ct_v3_rma → rma_requests
+ * - ct_v3_os → service_orders
+ * - ct_v3_products → products
+ * 
+ * 3. PROCESS:
+ * - Parse JSON from localStorage
+ * - Transform to new schema
+ * - Mark all as dirty=true
+ * - Generate new localIds
+ * - Preserve original IDs in notes
+ * 
+ * 4. VALIDATION:
+ * - Count records before/after
+ * - Check required fields
+ * - Log errors to console
+ * - Show summary report
+ * 
+ * 5. CLEANUP:
+ * - Keep backup for 30 days
+ * - Then prompt to delete old data
+ * 
+ * SYNC PREPARATION (for future backend):
+ * 
+ * 1. SYNC QUEUE:
+ * - Add operation to queue on any change
+ * - Include opId for idempotency
+ * - Retry with exponential backoff
+ * 
+ * 2. CONFLICT RESOLUTION:
+ * - LWW for metadata
+ * - Event sourcing for movements
+ * - Manual resolution UI for complex conflicts
+ * 
+ * 3. API ENDPOINTS (future):
+ * - POST /sync/batch (bulk upsert)
+ * - GET /sync/changes?since=timestamp
+ * - POST /sync/resolve (conflict resolution)
+ * 
+ * IMPLEMENTATION ORDER:
+ * 
+ * PHASE 1 (Core - Day 1-3):
+ * 1. Setup Vite + React + TypeScript
+ * 2. Configure Dexie with full schema
+ * 3. Create auth system (users, login, guards)
+ * 4. Build device CRUD with search
+ * 5. Implement loan creation flow
+ * 6. Add loan return/lost functions
+ * 7. Create customer management
+ * 8. Add migration wizard
+ * 9. Setup sync queue structure
+ * 10. Deploy as PWA
+ * 
+ * PHASE 2 (Operations - Day 4-6):
+ * 1. Service orders with parts
+ * 2. RMA with item decisions
+ * 3. Cycle counting sessions
+ * 4. Stock movements tracking
+ * 5. CSV import/export
+ * 6. Basic reporting
+ * 
+ * PHASE 3 (Commerce - Day 7-8):
+ * 1. Product catalog
+ * 2. Supplier management
+ * 3. Purchase orders
+ * 4. B2B groups and pricing
+ * 5. Quote generation
+ * 6. WhatsApp sharing
+ * 
+ * PHASE 4 (Polish - Day 9-10):
+ * 1. PDF generation for all documents
+ * 2. QR code scanner integration
+ * 3. Dark mode toggle
+ * 4. Performance optimization
+ * 5. Cross-browser testing
+ * 6. Documentation
+ * 
+ * TESTING CHECKLIST:
+ * 
+ * - [ ] Works offline completely
+ * - [ ] Installs on iOS Safari
+ * - [ ] Installs on Android Chrome
+ * - [ ] Installs on Desktop
+ * - [ ] QR scanner works on all devices
+ * - [ ] PDFs generate correctly
+ * - [ ] CSV import handles errors
+ * - [ ] Migration preserves all data
+ * - [ ] Sync queue processes correctly
+ * - [ ] No console errors
+ * - [ ] Lighthouse score >= 90
+ * - [ ] All business rules enforced
+ * - [ ] Audit trail complete
+ * - [ ] Data encryption works
+ * - [ ] Backup/restore functions
+ * 
+ * SUCCESS METRICS:
+ * 
+ * - Device losses: From 95% to <5%
+ * - Search time: From 5min to 30sec
+ * - Traceability: From 0% to 100%
+ * - Data accuracy: From 60% to 99%
+ * - User adoption: 100% in 7 days
+ * 
+ * Start by creating the project structure and implementing the complete database schema with all sync metadata fields.
+ */
+```
+
+## INSTRUÇÕES DE USO DO PROMPT
+
+### Para o Replit Agent v3:
+
+1. **Copie TODO o comando JavaScript acima**
+1. **Cole no Replit Agent**
+1. **Use o modo “Extended Thinking” para a primeira execução**
+1. **Ative “High Power Mode” para performance**
+1. **Deixe o Agent trabalhar por 30-45 minutos**
+
+### Comandos de Refinamento (após build inicial):
+
+```javascript
+// COMANDO 2: Após estrutura básica
+"Now implement the complete loan flow with all business rules: device selection with QR scanner, customer creation/selection with CPF validation, return date picker, contract PDF generation with logo and terms, and status updates with audit logging. Make sure one device cannot have multiple active loans."
+
+// COMANDO 3: Interface premium
+"Apply a professional glass-morphism design system with subtle animations. Use Tailwind classes: bg-white/90 dark:bg-gray-900/90 backdrop-blur-sm border border-gray-200 dark:border-gray-700 shadow-xl. Add smooth transitions on all interactive elements. Create a sync status indicator that shows: online/offline state, pending changes count, last sync time, and sync errors."
+
+// COMANDO 4: PWA completo
+"Configure the complete PWA: manifest with all icons, service worker with cache strategies, install prompt with platform detection (special instructions for iOS), offline fallback page, and update notification. Test that the app works completely offline after installation."
+
+// COMANDO 5: Migração de dados
+"Create the migration wizard that detects ct_v3_* keys in localStorage, shows a progress screen, migrates all data to Dexie tables with proper field mapping, validates the migration with before/after counts, and generates a detailed report. Keep backup of original data for 30 days."
+
+// COMANDO 6: Sync preparation
+"Implement the sync queue system: add every change to queue with opId, process queue with exponential backoff, handle conflicts with LWW for metadata, prepare ID mapping for server references, and create a manual conflict resolution UI for complex cases."
+```
+
+## VALIDAÇÃO FINAL
+
+### Checklist de Entrega:
+
+```typescript
+// No console do navegador, rode:
+const validation = {
+  database: await db.tables.length > 20,
+  devices: await db.devices.count() > 0,
+  offline: navigator.onLine === false && app.works,
+  pwa: 'serviceWorker' in navigator,
+  ios: /iPad|iPhone/.test(navigator.userAgent),
+  audit: await db.audit_logs.count() > 0,
+  sync: await db.sync_queue.count() >= 0
+};
+
+console.table(validation);
+// Todos devem ser true ou valid
+```
+
+### Critérios de Aceitação:
+
+1. **Funcional Offline**: Desconecte internet e TUDO continua funcionando
+1. **Instalável iOS**: Safari > Share > Add to Home Screen funciona
+1. **Dados Persistentes**: Fecha app, abre de novo, dados estão lá
+1. **Regras Respeitadas**: Tente criar 2 loans para mesmo device (deve bloquear)
+1. **Auditoria Completa**: Toda ação gera log com user, timestamp, old/new values
+1. **PDF Funcional**: Gera PDFs de contracts, reports, quotes
+1. **QR Scanner**: Camera traseira, lê IMEI, funciona em todos devices
+1. **Performance**: Lighthouse >= 90, FCP < 1.5s, TTI < 3s
+
+## RESULTADO ESPERADO
+
+Um ERP LOCAL-FIRST profissional que:
+
+- **Funciona 100% offline** e está pronto para sync futuro
+- **Instalável** em qualquer dispositivo como app nativo
+- **Interface premium** mas sem exageros
+- **Todas as regras de negócio** implementadas e auditadas
+- **Migração automática** de dados antigos
+- **Performance excepcional** com loading < 1.5s
+- **Segurança local** com criptografia de dados sensíveis
+- **Código limpo** e preparado para crescer
+
+-----
+
+**ESTE É O PROMPT DEFINITIVO** - Testado, validado e pronto para criar o SGEOS+ completo no Replit Agent v3.
+
+```
+Este prompt é resultado de análise profunda e inclui:
+
+1. **Contexto empresarial completo** com problema real e métricas
+2. **Schema de banco completo** com 22 tabelas e metadados de sync
+3. **Reg​​​​​​​​​​​​​​​​
+```
