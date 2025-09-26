@@ -4,8 +4,11 @@ import { AuthService } from './auth';
 export class EncryptionService {
   private static instance: EncryptionService;
   private static readonly STORAGE_KEY = 'sgeos_enc_session';
+  private static readonly INACTIVITY_TIMEOUT = 15 * 60 * 1000; // SECURITY: Reduced to 15 minutes
   private salt: string;
   private key: CryptoJS.lib.WordArray | null = null;
+  private inactivityTimer: NodeJS.Timeout | null = null;
+  private lastActivity: number = Date.now();
 
   static getInstance(): EncryptionService {
     if (!EncryptionService.instance) {
@@ -23,36 +26,50 @@ export class EncryptionService {
     
     // Try to restore key from session on startup
     this.tryRestoreKeyFromSession();
+    
+    // SECURITY: Set up inactivity monitoring
+    this.setupInactivityMonitoring();
   }
 
   async initializeKey(pin: string): Promise<void> {
     try {
-      // Derive key from PIN
+      // Derive key from PIN with STRONG iterations for brute-force resistance
+      // SECURITY: Increased from 10k to 100k+ iterations
       this.key = CryptoJS.PBKDF2(pin, this.salt, {
         keySize: 256/32,
-        iterations: 10000
+        iterations: 100000 // 100k iterations - significantly harder to brute force
       });
 
-      // Persist key in session storage (expires when browser closes)
-      await this.persistKeyToSession(pin);
+      // Persist ONLY the derived key in session storage (expires when browser closes)
+      await this.persistKeyToSession();
       
-      console.log('✅ Encryption key initialized and persisted');
+      // Start inactivity monitoring
+      this.resetInactivityTimer();
+      
+      console.log('✅ Encryption key initialized and persisted securely');
+      console.log('🔒 SECURITY: Auto-lock ativo: 15 minutos de inatividade');
+      console.log('🔒 SECURITY: Sessão expira em 2 horas');
     } catch (error) {
       console.error('❌ Failed to initialize encryption key:', error);
       throw new Error('Encryption initialization failed');
     }
   }
 
-  private async persistKeyToSession(pin: string): Promise<void> {
+  private async persistKeyToSession(): Promise<void> {
     try {
+      if (!this.key) {
+        throw new Error('No key available to persist');
+      }
+
       // Get current user for session validation
       const currentUserId = this.getCurrentUserId();
       
       // Create session data with expiration (8 hours)
+      // SECURITY: Store ONLY the derived key in base64, NEVER the PIN
       const sessionData = {
-        pin: CryptoJS.AES.encrypt(pin, this.salt).toString(), // Encrypted PIN
+        derivedKey: CryptoJS.enc.Base64.stringify(this.key), // Derived key only
         salt: this.salt,
-        expires: Date.now() + (8 * 60 * 60 * 1000), // 8 hours
+        expires: Date.now() + (2 * 60 * 60 * 1000), // SECURITY: Reduced to 2 hours
         userId: currentUserId,
         timestamp: Date.now()
       };
@@ -88,15 +105,15 @@ export class EncryptionService {
         return;
       }
       
-      // Decrypt PIN and restore key
-      const pin = CryptoJS.AES.decrypt(sessionData.pin, sessionData.salt).toString(CryptoJS.enc.Utf8);
-      
-      this.key = CryptoJS.PBKDF2(pin, this.salt, {
-        keySize: 256/32,
-        iterations: 10000
-      });
-      
-      console.log('✅ Encryption key restored from session');
+      // SECURITY: Restore key directly from base64, NEVER reconstruct PIN
+      if (sessionData.derivedKey) {
+        this.key = CryptoJS.enc.Base64.parse(sessionData.derivedKey);
+        console.log('✅ Encryption key restored securely from session');
+      } else {
+        // Legacy data might have PIN - clear it for security
+        this.clearSession();
+        console.warn('⚠️ Legacy session data detected - cleared for security');
+      }
       
     } catch (error) {
       console.warn('Failed to restore key from session:', error);
@@ -132,10 +149,72 @@ export class EncryptionService {
   clearKey(): void {
     this.key = null;
     this.clearSession();
+    this.stopInactivityTimer();
   }
 
   private clearSession(): void {
     sessionStorage.removeItem(EncryptionService.STORAGE_KEY);
+  }
+
+  // SECURITY: Inactivity monitoring system
+  private setupInactivityMonitoring(): void {
+    // Monitor user activity events
+    const resetInactivityTimer = () => {
+      this.lastActivity = Date.now();
+      this.resetInactivityTimer();
+    };
+
+    // Listen for user activity events
+    const events = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart', 'click'];
+    events.forEach(event => {
+      document.addEventListener(event, resetInactivityTimer, true);
+    });
+
+    // Start the inactivity timer
+    this.resetInactivityTimer();
+  }
+
+  private resetInactivityTimer(): void {
+    // Clear existing timer
+    this.stopInactivityTimer();
+
+    // Only set timer if we have an active key
+    if (!this.key) return;
+
+    this.inactivityTimer = setTimeout(() => {
+      this.handleInactivityTimeout();
+    }, EncryptionService.INACTIVITY_TIMEOUT);
+  }
+
+  private stopInactivityTimer(): void {
+    if (this.inactivityTimer) {
+      clearTimeout(this.inactivityTimer);
+      this.inactivityTimer = null;
+    }
+  }
+
+  private async handleInactivityTimeout(): void {
+    console.warn('⚠️ Inatividade detectada - limpando chave de criptografia por segurança');
+    
+    // Clear encryption key for security
+    this.clearKey();
+    
+    // Clear user session
+    localStorage.removeItem('sgeos_session');
+    
+    // Force redirect to login
+    const currentPath = window.location.pathname;
+    if (currentPath !== '/login' && currentPath !== '/change-pin') {
+      window.location.href = '/login?reason=inactivity';
+    }
+  }
+
+  // Public method to check if session is still active
+  isSessionActive(): boolean {
+    if (!this.key) return false;
+    
+    const timeSinceLastActivity = Date.now() - this.lastActivity;
+    return timeSinceLastActivity < EncryptionService.INACTIVITY_TIMEOUT;
   }
 
   isKeyInitialized(): boolean {

@@ -76,8 +76,8 @@ export default function LoginPage() {
 
   const handlePinChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
-    // Only allow digits and limit to 6 characters
-    if (/^\d{0,6}$/.test(value)) {
+    // SECURITY: Allow alphanumeric characters, minimum 8, maximum 16 characters
+    if (/^[a-zA-Z0-9]{0,16}$/.test(value)) {
       setPin(value);
     }
   };
@@ -129,18 +129,20 @@ export default function LoginPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="pin">PIN (4-6 dígitos)</Label>
+              <Label htmlFor="pin">PIN Seguro (8+ caracteres alfanuméricos)</Label>
               <div className="relative">
                 <Input
                   id="pin"
                   type={showPin ? "text" : "password"}
                   value={pin}
                   onChange={handlePinChange}
-                  placeholder="Digite seu PIN"
+                  placeholder="Digite seu PIN (mín. 8 caracteres)"
                   required
                   disabled={isLoading}
                   className="pr-10"
                   data-testid="input-pin"
+                  minLength={8}
+                  maxLength={16}
                 />
                 <Button
                   type="button"
@@ -176,7 +178,7 @@ export default function LoginPage() {
             <Button
               type="submit"
               className="w-full"
-              disabled={isLoading || !email || !pin}
+              disabled={isLoading || !email || pin.length < 8}
               data-testid="button-login"
             >
               {isLoading ? (
@@ -206,7 +208,7 @@ export default function LoginPage() {
               </p>
               <p className="text-xs text-muted-foreground">
                 Email: admin@sgeos.com<br />
-                PIN: 123456
+                PIN: admin123 (temporário - altere imediatamente)
               </p>
             </div>
           </div>

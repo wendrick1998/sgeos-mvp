@@ -69,8 +69,8 @@ export function PinVerifyModal({
 
   const handlePinChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
-    // Only allow digits and limit to 6 characters
-    if (/^\d{0,6}$/.test(value)) {
+    // SECURITY: Allow alphanumeric characters, minimum 8, maximum 16 characters
+    if (/^[a-zA-Z0-9]{0,16}$/.test(value)) {
       setPin(value);
       if (error) setError('');
     }
@@ -104,10 +104,11 @@ export function PinVerifyModal({
               <Input
                 id="pin"
                 type={showPin ? 'text' : 'password'}
-                placeholder="Digite seu PIN de 6 dígitos"
+                placeholder="Digite seu PIN (8+ caracteres alfanuméricos)"
                 value={pin}
                 onChange={handlePinChange}
-                maxLength={6}
+                minLength={8}
+                maxLength={16}
                 className="pr-10"
                 disabled={isLoading}
                 data-testid="input-verify-pin"
@@ -151,7 +152,7 @@ export function PinVerifyModal({
             <Button
               type="submit"
               className="flex-1"
-              disabled={isLoading || pin.length < 6}
+              disabled={isLoading || pin.length < 8}
               data-testid="button-submit-pin-verify"
             >
               {isLoading ? (

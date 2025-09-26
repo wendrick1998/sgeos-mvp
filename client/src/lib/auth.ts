@@ -14,6 +14,13 @@ const LOCKOUT_DURATION = {
   5: 30 * 60 * 1000, // 30 minutes after 5 attempts
 };
 
+export interface PinStrength {
+  isValid: boolean;
+  score: number; // 0-100
+  errors: string[];
+  suggestions: string[];
+}
+
 export class AuthService {
   private static instance: AuthService;
   private currentUser: User | null = null;
@@ -26,7 +33,7 @@ export class AuthService {
     return AuthService.instance;
   }
 
-  async login(email: string, pin: string): Promise<{ success: boolean; error?: string; user?: User }> {
+  async login(email: string, pin: string): Promise<{ success: boolean; error?: string; user?: User; requiresPinChange?: boolean }> {
     try {
       // Check lockout status
       const lockoutResult = this.checkLockout(email);
@@ -55,6 +62,24 @@ export class AuthService {
       // Successful login
       this.clearLoginAttempts(email);
       this.currentUser = user;
+
+      // SECURITY: Check if user must change PIN before proceeding
+      if (user.mustChangePin) {
+        // Don't initialize encryption for users who must change PIN
+        console.warn('⚠️ Usuário deve alterar PIN antes de continuar');
+        
+        // Store minimal session data for PIN change flow
+        localStorage.setItem('sgeos_session', JSON.stringify({
+          userId: user.localId,
+          email: user.email,
+          role: user.role,
+          loginTime: Date.now(),
+          mustChangePin: true
+        }));
+
+        await createAuditLog(user.email, 'user', user.localId!, 'view', null, 'login_requires_pin_change');
+        return { success: true, user, requiresPinChange: true };
+      }
 
       // Initialize encryption key with PIN
       const encryption = EncryptionService.getInstance();
@@ -137,8 +162,17 @@ export class AuthService {
         return { success: false, error: 'Usuário já existe com este email.' };
       }
 
-      // Hash PIN
-      const pinHash = await bcrypt.hash(userData.pin, 10);
+      // SECURITY: Validate PIN strength before creating user
+      const pinStrength = AuthService.validatePinStrength(userData.pin);
+      if (!pinStrength.isValid) {
+        return { 
+          success: false, 
+          error: `PIN não atende aos critérios de segurança:\n${pinStrength.errors.join('\n')}` 
+        };
+      }
+
+      // Hash PIN with stronger salt rounds
+      const pinHash = await bcrypt.hash(userData.pin, 12);
 
       // Create user
       const newUser: Omit<User, 'localId'> = {
@@ -148,7 +182,7 @@ export class AuthService {
         role: userData.role,
         permissions: userData.permissions || this.getDefaultPermissions(userData.role),
         isActive: true,
-        mustChangePin: false,
+        mustChangePin: false, // New users with strong PINs don't need to change
         createdAt: Date.now()
       };
 
@@ -254,6 +288,105 @@ export class AuthService {
     this.loginAttempts.delete(email);
   }
 
+  // PIN validation with comprehensive security checks
+  static validatePinStrength(pin: string): PinStrength {
+    const errors: string[] = [];
+    const suggestions: string[] = [];
+    let score = 0;
+
+    // Check minimum length (8 characters)
+    if (pin.length < 8) {
+      errors.push('PIN deve ter no mínimo 8 caracteres');
+      suggestions.push('Use pelo menos 8 caracteres');
+    } else {
+      score += 25;
+    }
+
+    // Check for uppercase letters
+    if (!/[A-Z]/.test(pin)) {
+      errors.push('PIN deve conter pelo menos uma letra maiúscula');
+      suggestions.push('Adicione pelo menos uma letra maiúscula (A-Z)');
+    } else {
+      score += 25;
+    }
+
+    // Check for lowercase letters
+    if (!/[a-z]/.test(pin)) {
+      errors.push('PIN deve conter pelo menos uma letra minúscula');
+      suggestions.push('Adicione pelo menos uma letra minúscula (a-z)');
+    } else {
+      score += 25;
+    }
+
+    // Check for numbers
+    if (!/[0-9]/.test(pin)) {
+      errors.push('PIN deve conter pelo menos um número');
+      suggestions.push('Adicione pelo menos um número (0-9)');
+    } else {
+      score += 25;
+    }
+
+    // Check for common weak PINs
+    const weakPins = [
+      '12345678', '123456789', '87654321', '11111111', '00000000',
+      'password', 'Password', 'PASSWORD', 'password1', 'Password1',
+      'abcdefgh', 'ABCDEFGH', 'qwertyui', 'QWERTYUI', 'asdfghjk',
+      'admin123', 'Admin123', 'ADMIN123', 'sgeos123', 'Sgeos123',
+      '123admin', '123Admin', 'outlet123', 'Outlet123', 'blumenau',
+      'Blumenau', 'cofre123', 'Cofre123', 'tracker1', 'Tracker1'
+    ];
+
+    const lowerPin = pin.toLowerCase();
+    const isWeak = weakPins.some(weak => 
+      lowerPin === weak.toLowerCase() || 
+      lowerPin.includes(weak.toLowerCase()) ||
+      weak.toLowerCase().includes(lowerPin)
+    );
+
+    if (isWeak) {
+      errors.push('PIN muito comum ou previsível');
+      suggestions.push('Evite senhas comuns como "password", "123456", "admin123", etc.');
+      score = Math.max(0, score - 50);
+    }
+
+    // Check for sequential characters
+    const hasSequential = /012|123|234|345|456|567|678|789|890|abc|bcd|cde|def|efg|fgh|ghi|hij|ijk|jkl|klm|lmn|mno|nop|opq|pqr|qrs|rst|stu|tuv|uvw|vwx|wxy|xyz/i.test(pin);
+    if (hasSequential) {
+      errors.push('Evite sequências consecutivas de caracteres');
+      suggestions.push('Não use sequências como "123", "abc", etc.');
+      score = Math.max(0, score - 15);
+    }
+
+    // Check for repeated characters
+    const hasRepeated = /(..).*\1/.test(pin);
+    if (hasRepeated) {
+      errors.push('Evite repetições de caracteres');
+      suggestions.push('Evite padrões repetitivos como "aabb", "1122", etc.');
+      score = Math.max(0, score - 10);
+    }
+
+    // Bonus for length > 8
+    if (pin.length > 8) {
+      score += Math.min(10, (pin.length - 8) * 2);
+    }
+
+    // Bonus for special characters (though not required)
+    if (/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(pin)) {
+      score += 5;
+      suggestions.push('Ótimo! Caracteres especiais tornam o PIN ainda mais seguro');
+    }
+
+    const isValid = errors.length === 0;
+    score = Math.min(100, Math.max(0, score));
+
+    return {
+      isValid,
+      score,
+      errors,
+      suggestions
+    };
+  }
+
   private getDefaultPermissions(role: string): string[] {
     switch (role) {
       case 'admin':
@@ -289,12 +422,26 @@ export class AuthService {
 export async function initializeDefaultAdmin(): Promise<void> {
   const userCount = await db.users.count();
   if (userCount === 0) {
+    // SECURITY: Create admin with TEMPORARY weak PIN but FORCE immediate change
+    // This ensures the system is accessible for initial setup but secure for production
     const auth = AuthService.getInstance();
-    await auth.createUser({
+    
+    // Hash the temporary PIN
+    const tempPinHash = await bcrypt.hash('123456', 12); // Use stronger salt rounds
+    
+    // Create admin directly with mustChangePin=true
+    const adminUser: Omit<User, 'localId'> = {
       email: 'admin@sgeos.com',
       name: 'Administrador',
-      pin: '123456',
-      role: 'admin'
-    });
+      pinHash: tempPinHash,
+      role: 'admin',
+      permissions: ['*'], // All permissions
+      isActive: true,
+      mustChangePin: true, // CRITICAL: Force PIN change on first login
+      createdAt: Date.now()
+    };
+
+    await db.users.add(adminUser);
+    console.log('⚠️ Admin padrão criado com PIN temporário. DEVE ser alterado no primeiro login!');
   }
 }

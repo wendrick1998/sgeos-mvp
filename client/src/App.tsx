@@ -10,6 +10,7 @@ import { EncryptionService } from "@/lib/encryption";
 
 // Pages
 import LoginPage from "@/pages/login";
+import ChangePinPage from "@/pages/change-pin";
 import DashboardPage from "@/pages/dashboard";
 import DevicesPage from "@/pages/devices";
 import LoansPage from "@/pages/loans";
@@ -18,7 +19,7 @@ import NotFoundPage from "@/pages/not-found";
 
 // Auth Guard Component
 function AuthGuard({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, checkAuth, isLoading } = useAuthStore();
+  const { isAuthenticated, user, checkAuth, isLoading } = useAuthStore();
   const [initializing, setInitializing] = useState(true);
 
   useEffect(() => {
@@ -50,6 +51,11 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
     return <LoginPage />;
   }
 
+  // SECURITY: Force PIN change if required
+  if (user && user.mustChangePin) {
+    return <ChangePinPage />;
+  }
+
   return <>{children}</>;
 }
 
@@ -67,6 +73,7 @@ function Router() {
     <Switch>
       {/* Public Routes */}
       <Route path="/login" component={LoginPage} />
+      <Route path="/change-pin" component={ChangePinPage} />
       
       {/* Protected Routes */}
       <Route path="/">
