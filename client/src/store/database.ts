@@ -5,6 +5,7 @@ interface DatabaseState {
   // Statistics
   stats: {
     availableDevices: number;
+    loanedDevices: number;
     activeLoans: number;
     overdueLoans: number;
     maintenanceDevices: number;
@@ -24,6 +25,7 @@ interface DatabaseState {
 export const useDatabaseStore = create<DatabaseState>((set, get) => ({
   stats: {
     availableDevices: 0,
+    loanedDevices: 0,
     activeLoans: 0,
     overdueLoans: 0,
     maintenanceDevices: 0,
@@ -43,6 +45,7 @@ export const useDatabaseStore = create<DatabaseState>((set, get) => ({
       // Get device statistics
       const totalDevices = await db.devices.toCollection().and(d => !d.deleted).count();
       const availableDevices = await db.devices.where('status').equals('available').and(d => !d.deleted).count();
+      const loanedDevices = await db.devices.where('status').equals('on_loan').and(d => !d.deleted).count();
       const maintenanceDevices = await db.devices.where('status').equals('maintenance').and(d => !d.deleted).count();
 
       // Get loan statistics
@@ -59,6 +62,7 @@ export const useDatabaseStore = create<DatabaseState>((set, get) => ({
       set({
         stats: {
           availableDevices,
+          loanedDevices,
           activeLoans,
           overdueLoans,
           maintenanceDevices,

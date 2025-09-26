@@ -198,45 +198,55 @@ export function NewLoanModal({ open, onOpenChange, onLoanCreated }: NewLoanModal
 
       const now = Date.now();
 
-      // Criar o empréstimo
-      const loanData: Loan = {
-        ...createSyncMetadata(user.email),
-        deviceLocalId: values.deviceLocalId,
-        customerLocalId: values.customerLocalId,
-        status: 'active',
-        loanDate: now,
-        expectedReturn: values.expectedReturn.getTime(),
-        loanedBy: user.email,
-        notes: values.notes || undefined,
-      };
+      // Executar todas as operações em uma transação atômica para garantir integridade
+      let loanId: number;
+      await db.transaction('rw', db.loans, db.devices, db.auditLogs, async () => {
+        // Criar o empréstimo
+        const loanData: Loan = {
+          ...createSyncMetadata(user.email),
+          deviceLocalId: values.deviceLocalId,
+          customerLocalId: values.customerLocalId,
+          status: 'active',
+          loanDate: now,
+          expectedReturn: values.expectedReturn.getTime(),
+          loanedBy: user.email,
+          notes: values.notes || undefined,
+        };
 
-      // Salvar no banco
-      const loanId = await db.loans.add(loanData);
+        // Salvar empréstimo no banco
+        loanId = await db.loans.add(loanData);
 
-      // Atualizar status do dispositivo
-      await db.devices.update(values.deviceLocalId, {
-        status: 'loaned',
-        ...createSyncMetadata(user.email),
+        // Atualizar status do dispositivo
+        await db.devices.update(values.deviceLocalId, {
+          status: 'on_loan',
+          ...createSyncMetadata(user.email),
+        });
+
+        // Criar logs de auditoria diretamente para melhor performance na transação
+        await db.auditLogs.add({
+          userId: user.email,
+          entityType: 'loan',
+          entityId: loanId,
+          action: 'create',
+          oldValue: null,
+          newValue: JSON.stringify({ ...loanData, localId: loanId }),
+          ipAddress: 'local',
+          userAgent: navigator.userAgent,
+          timestamp: Date.now()
+        });
+
+        await db.auditLogs.add({
+          userId: user.email,
+          entityType: 'device',
+          entityId: values.deviceLocalId,
+          action: 'device_loaned',
+          oldValue: JSON.stringify({ status: 'available' }),
+          newValue: JSON.stringify({ status: 'on_loan' }),
+          ipAddress: 'local',
+          userAgent: navigator.userAgent,
+          timestamp: Date.now()
+        });
       });
-
-      // Criar logs de auditoria
-      await createAuditLog(
-        user.email,
-        'loan',
-        loanId,
-        'create',
-        null,
-        { ...loanData, localId: loanId }
-      );
-
-      await createAuditLog(
-        user.email,
-        'device',
-        values.deviceLocalId,
-        'update',
-        { status: 'available' },
-        { status: 'loaned' }
-      );
 
       // Atualizar KPIs
       await refreshStats();

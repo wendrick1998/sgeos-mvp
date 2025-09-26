@@ -116,7 +116,7 @@ export default function DevicesPage() {
   const getStatusBadge = (status: Device['status']) => {
     const statusConfig = {
       available: { variant: 'default' as const, label: 'Disponível' },
-      loaned: { variant: 'secondary' as const, label: 'Emprestado' },
+      on_loan: { variant: 'secondary' as const, label: 'Emprestado' },
       maintenance: { variant: 'destructive' as const, label: 'Manutenção' },
       sold: { variant: 'outline' as const, label: 'Vendido' },
       lost: { variant: 'destructive' as const, label: 'Perdido' }
@@ -255,7 +255,7 @@ export default function DevicesPage() {
                 <SelectContent>
                   <SelectItem value="all">Todos os status</SelectItem>
                   <SelectItem value="available">Disponível</SelectItem>
-                  <SelectItem value="loaned">Emprestado</SelectItem>
+                  <SelectItem value="on_loan">Emprestado</SelectItem>
                   <SelectItem value="maintenance">Manutenção</SelectItem>
                   <SelectItem value="sold">Vendido</SelectItem>
                   <SelectItem value="lost">Perdido</SelectItem>

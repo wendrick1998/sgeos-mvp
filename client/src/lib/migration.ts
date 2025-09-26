@@ -205,7 +205,7 @@ export class MigrationService {
 
       for (const legacy of legacyCustomers) {
         try {
-          const encryptedData = this.encryption.encryptSensitiveData({
+          const encryptedData = await this.encryption.encryptSensitiveData({
             cpf: legacy.cpf,
             phone: legacy.phone
           });
@@ -441,7 +441,7 @@ export class MigrationService {
   private mapDeviceStatus(legacyStatus: string): Device['status'] {
     const statusMap: Record<string, Device['status']> = {
       'available': 'available',
-      'loaned': 'loaned',
+      'loaned': 'on_loan',
       'maintenance': 'maintenance',
       'sold': 'sold',
       'lost': 'lost'
@@ -478,6 +478,81 @@ export class MigrationService {
       'completed': 'completed'
     };
     return statusMap[legacyStatus] || 'pending';
+  }
+
+  /**
+   * Normaliza dados existentes - corrige status 'loaned' para 'on_loan'
+   * Esta migração é idempotente e pode ser executada múltiplas vezes sem problemas
+   */
+  async normalizeDeviceStatus(currentUserId: string): Promise<{ normalized: number; errors: string[] }> {
+    const result: { normalized: number; errors: string[] } = { normalized: 0, errors: [] };
+    
+    try {
+      // Buscar todos os dispositivos com status 'loaned' (formato antigo)
+      const devicesWithOldStatus = await db.devices
+        .where('status')
+        .equals('loaned' as any)
+        .and(device => !device.deleted)
+        .toArray();
+
+      if (devicesWithOldStatus.length === 0) {
+        console.log('Nenhum dispositivo com status \'loaned\' encontrado. Migração já foi aplicada.');
+        return result;
+      }
+
+      // Executar normalização em transação para garantir atomicidade
+      await db.transaction('rw', db.devices, db.auditLogs, async () => {
+        for (const device of devicesWithOldStatus) {
+          try {
+            // Atualizar status para o formato correto
+            await db.devices.update(device.localId!, {
+              status: 'on_loan',
+              ...createSyncMetadata(currentUserId, device)
+            });
+
+            // Criar log de auditoria
+            await db.auditLogs.add({
+              userId: currentUserId,
+              entityType: 'device',
+              entityId: device.localId!,
+              action: 'update',
+              oldValue: JSON.stringify({ status: 'loaned' }),
+              newValue: JSON.stringify({ status: 'on_loan' }),
+              ipAddress: 'local',
+              userAgent: 'migration-service',
+              timestamp: Date.now()
+            });
+
+            result.normalized++;
+          } catch (error) {
+            const errorMsg = `Erro ao normalizar dispositivo ${device.imei}: ${error instanceof Error ? error.message : 'Erro desconhecido'}`;
+            result.errors.push(errorMsg);
+            console.error(errorMsg);
+          }
+        }
+      });
+
+      console.log(`Migração de status concluída: ${result.normalized} dispositivos normalizados`);
+    } catch (error) {
+      const errorMsg = `Erro geral na normalização de status: ${error instanceof Error ? error.message : 'Erro desconhecido'}`;
+      result.errors.push(errorMsg);
+      console.error(errorMsg);
+    }
+
+    return result;
+  }
+
+  /**
+   * Verifica se existe algum dispositivo com status antigo que precisa ser normalizado
+   */
+  async hasDevicesNeedingNormalization(): Promise<boolean> {
+    const count = await db.devices
+      .where('status')
+      .equals('loaned' as any)
+      .and(device => !device.deleted)
+      .count();
+    
+    return count > 0;
   }
 
   async cleanupLegacyData(): Promise<void> {

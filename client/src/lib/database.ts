@@ -23,7 +23,7 @@ export interface Device extends SyncMetadata {
   color: string;
   storage: string;
   condition: string;
-  status: 'available' | 'loaned' | 'maintenance' | 'sold' | 'lost';
+  status: 'available' | 'on_loan' | 'maintenance' | 'sold' | 'lost';
   batteryHealth: number;
   notes?: string;
   purchaseDate?: string;
@@ -267,7 +267,7 @@ export interface AuditLog {
   userId: string;
   entityType: string;
   entityId: number;
-  action: 'create' | 'update' | 'delete' | 'view';
+  action: 'create' | 'update' | 'delete' | 'view' | 'device_loaned' | 'device_returned';
   oldValue?: string | null;
   newValue?: string | null;
   ipAddress?: string;
@@ -421,7 +421,7 @@ export async function createAuditLog(
   userId: string,
   entityType: string,
   entityId: number,
-  action: 'create' | 'update' | 'delete' | 'view',
+  action: 'create' | 'update' | 'delete' | 'view' | 'device_loaned' | 'device_returned',
   oldValue?: any,
   newValue?: any
 ): Promise<void> {
@@ -436,4 +436,41 @@ export async function createAuditLog(
     userAgent: navigator.userAgent,
     timestamp: Date.now()
   });
+}
+
+/**
+ * Verifica se há dispositivos com status antigo que precisam ser normalizados
+ */
+export async function hasDevicesNeedingStatusNormalization(): Promise<boolean> {
+  const count = await db.devices
+    .where('status')
+    .equals('loaned' as any)
+    .and(device => !device.deleted)
+    .count();
+  
+  return count > 0;
+}
+
+/**
+ * Executa migração para normalizar status de dispositivos de 'loaned' para 'on_loan'
+ * Esta função é idempotente e pode ser chamada múltiplas vezes
+ */
+export async function runDeviceStatusNormalization(userId: string): Promise<{ success: boolean; normalized: number; errors: string[] }> {
+  const { MigrationService } = await import('./migration');
+  const migrationService = MigrationService.getInstance();
+  
+  try {
+    const result = await migrationService.normalizeDeviceStatus(userId);
+    return {
+      success: result.errors.length === 0,
+      normalized: result.normalized,
+      errors: result.errors
+    };
+  } catch (error) {
+    return {
+      success: false,
+      normalized: 0,
+      errors: [error instanceof Error ? error.message : 'Erro desconhecido']
+    };
+  }
 }
