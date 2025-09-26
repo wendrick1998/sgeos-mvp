@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
+    <meta name="description" content="SGEOS+ Cofre Tracker - Sistema ERP local-first para controle de dispositivos móveis, empréstimos e estoque da Outlet Store Plus">
+    <meta name="keywords" content="ERP, dispositivos móveis, empréstimos, estoque, offline, PWA">
+    <meta name="author" content="SGEOS+ Team">
+    
+    <!-- PWA Meta Tags -->
+    <meta name="theme-color" content="#E55D3A">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="SGEOS+">
+    <meta name="mobile-web-app-capable" content="yes">
+    
+    <!-- Open Graph -->
+    <meta property="og:title" content="SGEOS+ Cofre Tracker">
+    <meta property="og:description" content="Sistema ERP local-first para controle de dispositivos móveis">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="/icon-192x192.png">
+    
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="SGEOS+ Cofre Tracker">
+    <meta name="twitter:description" content="Sistema ERP local-first para controle de dispositivos móveis">
+    
+    <!-- Icons and Manifest -->
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="icon" type="image/png" href="/favicon.png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <title>SGEOS+ Cofre Tracker - Dashboard Principal</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    
+    <!-- Service Worker Registration -->
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js')
+            .then((registration) => {
+              console.log('SW registered: ', registration);
+            })
+            .catch((registrationError) => {
+              console.log('SW registration failed: ', registrationError);
+            });
+        });
+      }
+    </script>
+    
+    <!-- PWA Install Prompt -->
+    <script>
+      let deferredPrompt;
+      
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        
+        // Show install button or banner
+        const installBanner = document.createElement('div');
+        installBanner.innerHTML = `
+          <div id="install-banner" style="
+            position: fixed; 
+            bottom: 20px; 
+            left: 50%; 
+            transform: translateX(-50%); 
+            background: #E55D3A; 
+            color: white; 
+            padding: 12px 24px; 
+            border-radius: 8px; 
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3); 
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+          ">
+            <span>📱 Instale o SGEOS+ para melhor experiência</span>
+            <button id="install-button" style="
+              background: white; 
+              color: #E55D3A; 
+              border: none; 
+              padding: 6px 12px; 
+              border-radius: 4px; 
+              cursor: pointer;
+            ">Instalar</button>
+            <button id="dismiss-button" style="
+              background: transparent; 
+              color: white; 
+              border: 1px solid white; 
+              padding: 6px 12px; 
+              border-radius: 4px; 
+              cursor: pointer;
+            ">Dispensar</button>
+          </div>
+        `;
+        
+        document.body.appendChild(installBanner);
+        
+        document.getElementById('install-button').addEventListener('click', async () => {
+          deferredPrompt.prompt();
+          const { outcome } = await deferredPrompt.userChoice;
+          console.log(`User response to the install prompt: ${outcome}`);
+          document.getElementById('install-banner').remove();
+          deferredPrompt = null;
+        });
+        
+        document.getElementById('dismiss-button').addEventListener('click', () => {
+          document.getElementById('install-banner').remove();
+        });
+        
+        // Auto-hide after 10 seconds
+        setTimeout(() => {
+          const banner = document.getElementById('install-banner');
+          if (banner) {
+            banner.remove();
+          }
+        }, 10000);
+      });
+      
+      window.addEventListener('appinstalled', (evt) => {
+        console.log('SGEOS+ was installed');
+      });
+    </script>
+  </body>
+</html>
