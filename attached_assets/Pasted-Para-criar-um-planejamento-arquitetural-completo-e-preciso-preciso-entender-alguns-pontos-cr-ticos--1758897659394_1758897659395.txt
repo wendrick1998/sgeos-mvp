@@ -1,0 +1,366 @@
+Para criar um planejamento arquitetural completo e preciso, preciso entender alguns pontos críticos:
+
+1. **Contexto do Bug de Criptografia**: Qual é exatamente o erro? Os dados estão sendo salvos sem criptografar, ou há falha na descriptografia? Isso está acontecendo só com novos registros ou também com dados existentes?
+1. **Estado Atual do Sistema**: Quantos módulos dos 16 planejados já estão implementados? Quais funcionam parcialmente? Isso me ajudará a criar um roadmap realista.
+1. **Ambiente e Equipe**: Vocês estão usando o Replit Agent v3 para desenvolvimento? Quantas pessoas trabalharão neste projeto? Qual o prazo ideal para ter o MVP rodando na loja?
+
+Com essas informações, posso criar um documento arquitetural completo incluindo:
+
+## **DOCUMENTO DE ARQUITETURA - SGEOS+ v3.0**
+
+### **1. ANÁLISE DE IMPACTO E PRIORIZAÇÃO**
+
+```typescript
+// MATRIZ DE CRITICIDADE
+interface CriticalityMatrix {
+  P0_BLOCKER: {
+    // Sistema inoperante
+    - Bug criptografia (impede criação de clientes)
+    - Falha no modal de empréstimos
+    - Perda de dados
+  },
+  P1_CRITICAL: {
+    // Operação comprometida
+    - Devolução não implementada
+    - Status não atualiza
+    - KPIs incorretos
+  },
+  P2_MAJOR: {
+    // Funcionalidade importante ausente
+    - Service Orders
+    - RMA
+    - Backup/Restore
+  },
+  P3_MINOR: {
+    // Nice to have
+    - B2B Catalog
+    - Reports avançados
+    - Dark mode
+  }
+}
+```
+
+### **2. ARQUITETURA DE CORREÇÃO - BUG CRIPTOGRAFIA**
+
+```typescript
+// DIAGNÓSTICO DETALHADO
+class EncryptionDebugger {
+  async diagnose() {
+    // 1. Verificar inicialização
+    const keyExists = localStorage.getItem('encryption_key');
+    console.log('🔑 Key exists:', !!keyExists);
+    
+    // 2. Verificar momento de criação
+    const authService = AuthService.getInstance();
+    console.log('🔐 AuthService initialized:', authService.isInitialized);
+    
+    // 3. Testar criptografia manual
+    const testData = 'test-cpf-12345678900';
+    const encrypted = await this.testEncrypt(testData);
+    const decrypted = await this.testDecrypt(encrypted);
+    console.log('✅ Crypto test:', testData === decrypted);
+    
+    // 4. Verificar hooks do Dexie
+    const hooks = db.customers._hooks;
+    console.log('🪝 Hooks registered:', hooks);
+    
+    return {
+      keyStatus: keyExists ? 'present' : 'missing',
+      authStatus: authService.isInitialized,
+      cryptoWorks: testData === decrypted,
+      hooksActive: !!hooks.creating.length
+    };
+  }
+}
+
+// SOLUÇÃO PROPOSTA
+class EncryptionFix {
+  // Singleton pattern para garantir inicialização única
+  private static instance: EncryptionFix;
+  private key: string | null = null;
+  
+  static getInstance() {
+    if (!this.instance) {
+      this.instance = new EncryptionFix();
+      this.instance.initialize();
+    }
+    return this.instance;
+  }
+  
+  private initialize() {
+    // 1. Garantir chave antes de qualquer operação
+    this.ensureKey();
+    
+    // 2. Re-registrar hooks se necessário
+    this.registerDexieHooks();
+    
+    // 3. Validar dados existentes
+    this.validateExistingData();
+  }
+  
+  private ensureKey() {
+    let key = localStorage.getItem('encryption_key');
+    
+    if (!key) {
+      // Gerar chave deterministicamente baseada em salt
+      const salt = this.getOrCreateSalt();
+      key = CryptoJS.PBKDF2('sgeos-encryption', salt, {
+        keySize: 256/32,
+        iterations: 1000
+      }).toString();
+      
+      localStorage.setItem('encryption_key', key);
+    }
+    
+    this.key = key;
+    
+    // Expor globalmente para debugging
+    (window as any).__ENCRYPTION_KEY__ = key;
+  }
+  
+  private getOrCreateSalt(): string {
+    let salt = localStorage.getItem('encryption_salt');
+    
+    if (!salt) {
+      salt = CryptoJS.lib.WordArray.random(128/8).toString();
+      localStorage.setItem('encryption_salt', salt);
+    }
+    
+    return salt;
+  }
+  
+  encrypt(data: string): string {
+    if (!this.key) this.ensureKey();
+    
+    const encrypted = CryptoJS.AES.encrypt(data, this.key!, {
+      mode: CryptoJS.mode.GCM,
+      padding: CryptoJS.pad.Pkcs7
+    });
+    
+    return 'enc:' + encrypted.toString();
+  }
+  
+  decrypt(data: string): string {
+    if (!data.startsWith('enc:')) return data;
+    if (!this.key) this.ensureKey();
+    
+    try {
+      const encrypted = data.slice(4);
+      const decrypted = CryptoJS.AES.decrypt(encrypted, this.key!, {
+        mode: CryptoJS.mode.GCM,
+        padding: CryptoJS.pad.Pkcs7
+      });
+      
+      return decrypted.toString(CryptoJS.enc.Utf8);
+    } catch (error) {
+      console.error('Decryption failed:', error);
+      return data; // Retorna original se falhar
+    }
+  }
+}
+```
+
+### **3. PLANO DE EXECUÇÃO DETALHADO**
+
+```yaml
+SPRINT 1: HOT FIXES (4 horas)
+─────────────────────────────
+Hora 1-2: Debug & Fix Criptografia
+  ├── Task 1.1: Diagnóstico completo (30min)
+  │   ├── Rodar EncryptionDebugger
+  │   ├── Verificar console logs
+  │   └── Identificar ponto de falha
+  │
+  ├── Task 1.2: Implementar EncryptionFix (45min)
+  │   ├── Singleton pattern
+  │   ├── Garantir inicialização
+  │   └── Re-hook Dexie
+  │
+  └── Task 1.3: Teste & Validação (45min)
+      ├── Criar cliente com CPF
+      ├── Verificar criptografia no IndexedDB
+      ├── Testar listagem
+      └── Validar descriptografia
+
+Hora 3-4: Fix Modal Empréstimos
+  ├── Task 2.1: Debug estado do modal (30min)
+  │   ├── Verificar Zustand store
+  │   ├── Log de transições
+  │   └── Identificar race conditions
+  │
+  ├── Task 2.2: Corrigir transações (60min)
+  │   ├── Implementar db.transaction wrapper
+  │   ├── Garantir atomicidade
+  │   └── Rollback em caso de erro
+  │
+  └── Task 2.3: Validar fluxo completo (30min)
+      ├── Device status update
+      ├── Customer loan count
+      ├── Audit logs
+      └── KPI refresh
+
+SPRINT 2: MVP COMPLETO (6 horas)
+─────────────────────────────────
+Hora 1-3: Fluxo de Devolução
+  ├── Task 3.1: UI Modal Devolução (60min)
+  │   ├── Componente ReturnModal.tsx
+  │   ├── Busca por IMEI/CPF
+  │   ├── Seleção de empréstimo ativo
+  │   └── Inspeção do dispositivo
+  │
+  ├── Task 3.2: Lógica de Devolução (90min)
+  │   ├── ReturnService.ts
+  │   ├── Cálculo de multas
+  │   ├── Atualização de status
+  │   └── Movimentos de estoque
+  │
+  └── Task 3.3: Integração & Testes (30min)
+      ├── Hook useReturnLoan
+      ├── Atualização Dashboard
+      └── Teste E2E
+
+Hora 4-6: Polish & QA
+  ├── Task 4.1: Performance Audit (60min)
+  │   ├── React DevTools Profiler
+  │   ├── Lighthouse audit
+  │   ├── Bundle analysis
+  │   └── Code splitting
+  │
+  ├── Task 4.2: Testes Completos (90min)
+  │   ├── Unit tests críticos
+  │   ├── Integration tests
+  │   ├── E2E com Playwright
+  │   └── Manual QA checklist
+  │
+  └── Task 4.3: Deploy PWA (30min)
+      ├── Build production
+      ├── Service Worker config
+      ├── Teste instalação mobile
+      └── Documentação usuário
+```
+
+### **4. ARQUITETURA DE DADOS CORRIGIDA**
+
+```typescript
+// TRANSAÇÕES ATÔMICAS
+class TransactionManager {
+  async executeLoanCreation(params: LoanParams) {
+    const operations: Operation[] = [];
+    
+    try {
+      await db.transaction('rw', 
+        db.devices,
+        db.customers,
+        db.loans,
+        db.loanHistory,
+        db.auditLogs,
+        db.stockMovements,
+        async () => {
+          // 1. Validações
+          await this.validateDevice(params.deviceId);
+          await this.validateCustomer(params.customerId);
+          
+          // 2. Preparar operações
+          operations.push({
+            table: 'devices',
+            action: 'update',
+            id: params.deviceId,
+            data: { status: 'loaned', syncStatus: 'pending' }
+          });
+          
+          operations.push({
+            table: 'customers',
+            action: 'increment',
+            id: params.customerId,
+            field: 'activeLoans'
+          });
+          
+          // 3. Executar atomicamente
+          for (const op of operations) {
+            await this.executeOperation(op);
+          }
+          
+          // 4. Criar loan
+          const loanId = await db.loans.add({
+            ...params,
+            status: 'active',
+            operationId: uuid(),
+            createdAt: Date.now()
+          });
+          
+          // 5. Audit
+          await this.audit('loan_created', loanId, params);
+          
+          return loanId;
+        }
+      );
+    } catch (error) {
+      // Rollback automático pelo Dexie
+      console.error('Transaction failed:', error);
+      throw new TransactionError('Failed to create loan', error);
+    }
+  }
+}
+```
+
+### **5. MÉTRICAS DE SUCESSO**
+
+```typescript
+interface SuccessMetrics {
+  technical: {
+    bugsCritical: 0,              // Zero bugs P0
+    uptime: '99.9%',              // Sistema sempre disponível
+    responseTime: '<100ms',       // Operações locais rápidas
+    dataIntegrity: '100%'         // Sem perda de dados
+  },
+  
+  business: {
+    deviceLossRate: '<5%',        // De 95% para <5%
+    loanTraceability: '100%',     // Rastreamento completo
+    averageSearchTime: '30s',     // De 5min para 30s
+    userAdoption: '100%'          // Em 7 dias
+  },
+  
+  quality: {
+    testCoverage: '>80%',         // Cobertura de testes
+    lighthouseScore: '>90',       // Performance PWA
+    codeReviewPass: '100%',       // Todo código revisado
+    documentation: 'complete'      // Documentação atualizada
+  }
+}
+```
+
+### **6. CHECKLIST DE ENTREGA POR SPRINT**
+
+```markdown
+## Sprint 1 Checklist (HOT FIXES)
+- [ ] Bug criptografia resolvido
+- [ ] Dados salvos criptografados
+- [ ] Descriptografia funcionando
+- [ ] Modal empréstimos operacional
+- [ ] Transações atômicas
+- [ ] Zero erros no console
+- [ ] Tests passando
+
+## Sprint 2 Checklist (MVP)
+- [ ] Devolução implementada
+- [ ] Multas calculadas
+- [ ] Status atualizando
+- [ ] KPIs corretos
+- [ ] Audit logs completos
+- [ ] PWA instalável
+- [ ] Performance >90 Lighthouse
+
+## Sprint 3-4 Checklist (ADVANCED)
+- [ ] Service Orders CRUD
+- [ ] RMA com decisões
+- [ ] Inventory movements
+- [ ] Backup/Restore
+- [ ] Cycle counting
+- [ ] CSV import/export
+- [ ] All modules tested
+```
+
+Este plano arquitetural está estruturado para resolver primeiro os problemas críticos (criptografia e modal), depois completar o MVP funcional, e só então expandir para módulos avançados. Cada sprint tem tempo estimado realista e entregáveis claros.
+
+Precisa de mais detalhamento em alguma área específica?​​​​​​​​​​​​​​​​

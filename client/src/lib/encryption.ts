@@ -1,7 +1,9 @@
 import CryptoJS from 'crypto-js';
+import { AuthService } from './auth';
 
 export class EncryptionService {
   private static instance: EncryptionService;
+  private static readonly STORAGE_KEY = 'sgeos_enc_session';
   private salt: string;
   private key: CryptoJS.lib.WordArray | null = null;
 
@@ -18,99 +20,236 @@ export class EncryptionService {
     if (!localStorage.getItem('sgeos_device_salt')) {
       localStorage.setItem('sgeos_device_salt', this.salt);
     }
+    
+    // Try to restore key from session on startup
+    this.tryRestoreKeyFromSession();
   }
 
   async initializeKey(pin: string): Promise<void> {
-    this.key = CryptoJS.PBKDF2(pin, this.salt, {
-      keySize: 256/32,
-      iterations: 10000
-    });
+    try {
+      // Derive key from PIN
+      this.key = CryptoJS.PBKDF2(pin, this.salt, {
+        keySize: 256/32,
+        iterations: 10000
+      });
+
+      // Persist key in session storage (expires when browser closes)
+      await this.persistKeyToSession(pin);
+      
+      console.log('✅ Encryption key initialized and persisted');
+    } catch (error) {
+      console.error('❌ Failed to initialize encryption key:', error);
+      throw new Error('Encryption initialization failed');
+    }
+  }
+
+  private async persistKeyToSession(pin: string): Promise<void> {
+    try {
+      // Get current user for session validation
+      const currentUserId = this.getCurrentUserId();
+      
+      // Create session data with expiration (8 hours)
+      const sessionData = {
+        pin: CryptoJS.AES.encrypt(pin, this.salt).toString(), // Encrypted PIN
+        salt: this.salt,
+        expires: Date.now() + (8 * 60 * 60 * 1000), // 8 hours
+        userId: currentUserId,
+        timestamp: Date.now()
+      };
+      
+      // Store in sessionStorage (auto-clears when browser closes)
+      sessionStorage.setItem(
+        EncryptionService.STORAGE_KEY,
+        btoa(JSON.stringify(sessionData))
+      );
+      
+    } catch (error) {
+      console.error('Failed to persist key to session:', error);
+    }
+  }
+
+  private tryRestoreKeyFromSession(): void {
+    try {
+      const stored = sessionStorage.getItem(EncryptionService.STORAGE_KEY);
+      if (!stored) return;
+      
+      const sessionData = JSON.parse(atob(stored));
+      
+      // Check expiration
+      if (Date.now() >= sessionData.expires) {
+        this.clearSession();
+        return;
+      }
+      
+      // Validate user session
+      const currentUserId = this.getCurrentUserId();
+      if (sessionData.userId !== currentUserId) {
+        this.clearSession();
+        return;
+      }
+      
+      // Decrypt PIN and restore key
+      const pin = CryptoJS.AES.decrypt(sessionData.pin, sessionData.salt).toString(CryptoJS.enc.Utf8);
+      
+      this.key = CryptoJS.PBKDF2(pin, this.salt, {
+        keySize: 256/32,
+        iterations: 10000
+      });
+      
+      console.log('✅ Encryption key restored from session');
+      
+    } catch (error) {
+      console.warn('Failed to restore key from session:', error);
+      this.clearSession();
+    }
+  }
+
+  private getCurrentUserId(): string {
+    const sessionData = localStorage.getItem('sgeos_session');
+    if (sessionData) {
+      try {
+        return JSON.parse(sessionData).userId || 'unknown';
+      } catch (e) {
+        return 'unknown';
+      }
+    }
+    return 'unknown';
+  }
+
+  async ensureKeyAvailable(): Promise<void> {
+    // If key exists in memory, we're good
+    if (this.key) return;
+    
+    // Try to restore from session
+    this.tryRestoreKeyFromSession();
+    
+    // If still no key, session expired or invalid
+    if (!this.key) {
+      throw new Error('Session expired - please login again');
+    }
   }
 
   clearKey(): void {
     this.key = null;
+    this.clearSession();
+  }
+
+  private clearSession(): void {
+    sessionStorage.removeItem(EncryptionService.STORAGE_KEY);
   }
 
   isKeyInitialized(): boolean {
     return this.key !== null;
   }
 
-  encrypt(text: string): string {
-    if (!this.key) {
-      throw new Error('Encryption key not initialized');
-    }
+  async encrypt(text: string): Promise<string> {
+    await this.ensureKeyAvailable();
 
-    const encrypted = CryptoJS.AES.encrypt(text, this.key, {
+    // Generate random IV for each encryption operation
+    const iv = CryptoJS.lib.WordArray.random(16);
+    
+    const encrypted = CryptoJS.AES.encrypt(text, this.key!, {
+      iv: iv,
       mode: CryptoJS.mode.CBC,
       padding: CryptoJS.pad.Pkcs7
     });
 
-    return encrypted.toString();
+    // Return IV + encrypted text (Base64:Base64)
+    return `${CryptoJS.enc.Base64.stringify(iv)}:${encrypted.toString()}`;
   }
 
-  decrypt(encryptedText: string): string {
-    if (!this.key) {
-      throw new Error('Encryption key not initialized');
-    }
+  async decrypt(encryptedText: string): Promise<string> {
+    await this.ensureKeyAvailable();
 
     try {
-      const decrypted = CryptoJS.AES.decrypt(encryptedText, this.key, {
+      // Check for legacy format (no IV)
+      if (!encryptedText.includes(':')) {
+        // Try legacy decrypt (may fail but worth trying)
+        const decrypted = CryptoJS.AES.decrypt(encryptedText, this.key!, {
+          mode: CryptoJS.mode.CBC,
+          padding: CryptoJS.pad.Pkcs7
+        });
+        const result = decrypted.toString(CryptoJS.enc.Utf8);
+        if (result) return result;
+        throw new Error('Legacy decrypt failed');
+      }
+
+      // New format: IV:EncryptedData
+      const parts = encryptedText.split(':');
+      if (parts.length !== 2) {
+        throw new Error('Invalid encrypted data format');
+      }
+
+      const iv = CryptoJS.enc.Base64.parse(parts[0]);
+      const ciphertext = parts[1];
+
+      const decrypted = CryptoJS.AES.decrypt(ciphertext, this.key!, {
+        iv: iv,
         mode: CryptoJS.mode.CBC,
         padding: CryptoJS.pad.Pkcs7
       });
 
-      return decrypted.toString(CryptoJS.enc.Utf8);
+      const result = decrypted.toString(CryptoJS.enc.Utf8);
+      if (!result) {
+        throw new Error('Decryption resulted in empty string');
+      }
+      return result;
     } catch (error) {
+      console.error('Decryption failed:', error);
       throw new Error('Failed to decrypt data');
     }
   }
 
-  encryptSensitiveData(data: {
+  async encryptSensitiveData(data: {
     cpf?: string;
     phone?: string;
     email?: string;
     [key: string]: any;
-  }): any {
-    if (!this.key) {
-      throw new Error('Encryption key not initialized. Please login first.');
-    }
-
-    const result = { ...data };
-
-    if (result.cpf) {
-      result.cpf = this.encrypt(result.cpf);
-    }
-    if (result.phone) {
-      result.phone = this.encrypt(result.phone);
-    }
-
-    return result;
-  }
-
-  decryptSensitiveData(data: {
-    cpf?: string;
-    phone?: string;
-    email?: string;
-    [key: string]: any;
-  }): any {
-    if (!this.key) {
-      throw new Error('Encryption key not initialized. Please login first.');
-    }
+  }): Promise<any> {
+    await this.ensureKeyAvailable();
 
     const result = { ...data };
 
     try {
       if (result.cpf) {
-        result.cpf = this.decrypt(result.cpf);
+        result.cpf = await this.encrypt(result.cpf);
       }
       if (result.phone) {
-        result.phone = this.decrypt(result.phone);
+        result.phone = await this.encrypt(result.phone);
       }
+      
+      console.log('✅ Sensitive data encrypted successfully');
+      return result;
+    } catch (error) {
+      console.error('❌ Failed to encrypt sensitive data:', error);
+      throw error;
+    }
+  }
+
+  async decryptSensitiveData(data: {
+    cpf?: string;
+    phone?: string;
+    email?: string;
+    [key: string]: any;
+  }): Promise<any> {
+    await this.ensureKeyAvailable();
+
+    const result = { ...data };
+
+    try {
+      if (result.cpf) {
+        result.cpf = await this.decrypt(result.cpf);
+      }
+      if (result.phone) {
+        result.phone = await this.decrypt(result.phone);
+      }
+      
+      return result;
     } catch (error) {
       console.warn('Failed to decrypt some fields:', error);
+      // Return original data if decryption fails
+      return data;
     }
-
-    return result;
   }
 
   private generateSalt(): string {
@@ -128,14 +267,18 @@ export class EncryptionService {
       CryptoJS.enc.Utf8.parse(JSON.stringify(data))
     );
 
+    // Generate IV for backup encryption
+    const iv = CryptoJS.lib.WordArray.random(16);
     const encrypted = CryptoJS.AES.encrypt(compressed, key, {
+      iv: iv,
       mode: CryptoJS.mode.CBC,
       padding: CryptoJS.pad.Pkcs7
     });
 
     return JSON.stringify({
-      version: '1.0',
+      version: '1.1', // Updated version for IV support
       salt: this.salt,
+      iv: CryptoJS.enc.Base64.stringify(iv), // Store IV separately
       data: encrypted.toString(),
       timestamp: Date.now(),
       clientId: localStorage.getItem('sgeos_client_id')
@@ -151,10 +294,23 @@ export class EncryptionService {
         iterations: 10000
       });
 
-      const decrypted = CryptoJS.AES.decrypt(backup.data, key, {
-        mode: CryptoJS.mode.CBC,
-        padding: CryptoJS.pad.Pkcs7
-      });
+      let decrypted;
+      
+      if (backup.version === '1.1' && backup.iv) {
+        // New format with IV
+        const iv = CryptoJS.enc.Base64.parse(backup.iv);
+        decrypted = CryptoJS.AES.decrypt(backup.data, key, {
+          iv: iv,
+          mode: CryptoJS.mode.CBC,
+          padding: CryptoJS.pad.Pkcs7
+        });
+      } else {
+        // Legacy format (v1.0) - try without IV
+        decrypted = CryptoJS.AES.decrypt(backup.data, key, {
+          mode: CryptoJS.mode.CBC,
+          padding: CryptoJS.pad.Pkcs7
+        });
+      }
 
       const decompressed = CryptoJS.enc.Utf8.stringify(decrypted);
       const data = JSON.parse(

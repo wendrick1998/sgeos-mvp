@@ -134,19 +134,33 @@ export default function CustomersPage() {
       const results = await query.toArray();
       
       // Decrypt sensitive data and apply search filter
-      const decryptedCustomers = results
-        .map(customer => {
+      const decryptedCustomers = [];
+      
+      for (const customer of results) {
+        try {
           if (encryption.isKeyInitialized()) {
-            return encryption.decryptSensitiveData(customer);
+            const decrypted = await encryption.decryptSensitiveData(customer);
+            decryptedCustomers.push(decrypted);
           } else {
             // Show encrypted data without decryption
-            return {
+            decryptedCustomers.push({
               ...customer,
               cpf: '***.***.***-**',
               phone: '(**) *****-****'
-            };
+            });
           }
-        })
+        } catch (error) {
+          console.warn('Failed to decrypt customer data:', error);
+          // Fallback to masked data
+          decryptedCustomers.push({
+            ...customer,
+            cpf: '***.***.***-**',
+            phone: '(**) *****-****'
+          });
+        }
+      }
+      
+      const filteredCustomers = decryptedCustomers
         .filter(customer => {
           if (!searchQuery) return true;
           
@@ -269,7 +283,7 @@ export default function CustomersPage() {
       const cleanPhone = values.phone.replace(/\D/g, '');
       
       // Encrypt sensitive data - this will throw if key is not initialized
-      const encryptedData = encryption.encryptSensitiveData({
+      const encryptedData = await encryption.encryptSensitiveData({
         cpf: cleanCpf,
         phone: cleanPhone,
       });

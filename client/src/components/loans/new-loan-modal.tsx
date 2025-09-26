@@ -111,19 +111,31 @@ export function NewLoanModal({ open, onOpenChange, onLoanCreated }: NewLoanModal
         .and(customer => !customer.deleted && !customer.isBlocked)
         .toArray();
 
-      const options: ComboboxOption[] = customers.map(customer => {
-        const decrypted = encryption.decryptSensitiveData(customer);
-        // Mascarar CPF (mostrar apenas os 3 últimos dígitos)
-        const maskedCpf = decrypted.cpf ? 
-          `***.***.***-${decrypted.cpf.slice(-2)}` : 
-          'CPF não informado';
+      const options: ComboboxOption[] = [];
+      
+      for (const customer of customers) {
+        try {
+          const decrypted = await encryption.decryptSensitiveData(customer);
+          // Mascarar CPF (mostrar apenas os 3 últimos dígitos)
+          const maskedCpf = decrypted.cpf ? 
+            `***.***.***-${decrypted.cpf.slice(-2)}` : 
+            'CPF não informado';
 
-        return {
-          value: customer.localId!.toString(),
-          label: `${decrypted.name} - ${maskedCpf}`,
-          searchLabel: `${decrypted.name} ${decrypted.cpf}`,
-        };
-      });
+          options.push({
+            value: customer.localId!.toString(),
+            label: `${decrypted.name} - ${maskedCpf}`,
+            searchLabel: `${decrypted.name} ${decrypted.cpf}`,
+          });
+        } catch (error) {
+          console.warn('Failed to decrypt customer for loan modal:', error);
+          // Use fallback without sensitive data
+          options.push({
+            value: customer.localId!.toString(),
+            label: `${customer.name} - CPF protegido`,
+            searchLabel: customer.name,
+          });
+        }
+      }
 
       setCustomerOptions(options);
     } catch (error) {

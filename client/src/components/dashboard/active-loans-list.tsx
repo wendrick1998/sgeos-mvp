@@ -50,7 +50,19 @@ export function ActiveLoansList() {
         const customer = await db.customers.get(loan.customerLocalId);
 
         if (device && customer) {
-          const decryptedCustomer = encryption.decryptSensitiveData(customer);
+          let decryptedCustomer;
+          try {
+            decryptedCustomer = await encryption.decryptSensitiveData(customer);
+          } catch (error) {
+            console.warn('Failed to decrypt customer for dashboard:', error);
+            // Use masked data as fallback
+            decryptedCustomer = {
+              ...customer,
+              cpf: '***.***.***-**',
+              phone: '(**) *****-****'
+            };
+          }
+          
           loansWithDetails.push({
             loan,
             device,
