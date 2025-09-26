@@ -69,8 +69,14 @@ const customerFormSchema = z.object({
   name: z.string().min(1, 'Nome é obrigatório'),
   email: z.string().email('Email inválido'),
   phone: z.string()
-    .min(10, 'Telefone deve ter pelo menos 10 dígitos')
-    .regex(/^\d+$/, 'Telefone deve conter apenas números'),
+    .min(1, 'Telefone é obrigatório')
+    .transform(val => val.replace(/\D/g, '')) // Remove all non-digit characters
+    .refine(val => val.length >= 10, {
+      message: 'Telefone deve ter pelo menos 10 dígitos'
+    })
+    .refine(val => val.length <= 11, {
+      message: 'Telefone deve ter no máximo 11 dígitos'
+    }),
   cpf: z.string()
     .min(11, 'CPF deve ter 11 dígitos')
     .max(14, 'CPF inválido')
